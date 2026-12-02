@@ -10,14 +10,22 @@
 
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g,
     (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  // Mismo formato de números del atlas de ZAP 1 (QGIS): 4,705,200 · 9.45
-  const num = (n, d = 2) => (n === null || n === undefined || n === '' || Number.isNaN(Number(n))) ? '—'
-    : Number(n).toLocaleString('en-US', { maximumFractionDigits: d });
+  // Números en formato colombiano: 4.705.200 · 60,98
+  const num = (n, d = 2, fijo) => (n === null || n === undefined || n === '' || Number.isNaN(Number(n))) ? '—'
+    : Number(n).toLocaleString('es-CO', { maximumFractionDigits: d, minimumFractionDigits: fijo ? d : 0 });
+  // Reparte las áreas redondeadas para que sumen exactamente el total (método del mayor residuo)
+  function repartir(valores, total, dec = 2) {
+    const k = Math.pow(10, dec), T = Math.round(total * k);
+    const base = valores.map((v) => Math.floor(v * k)), resto = T - base.reduce((a, b) => a + b, 0);
+    const orden = valores.map((v, i) => [v * k - Math.floor(v * k), i]).sort((a, b) => b[0] - a[0]);
+    for (let j = 0; j < Math.abs(resto) && orden.length; j++) base[orden[j % orden.length][1]] += Math.sign(resto);
+    return base.map((b) => b / k);
+  }
 
   // ---------------- Plancha A4 horizontal a 96 ppp (297 × 210 mm) ----------------
   const PW = 1123, PH = 794;
-  const MAPA = { x: 52, y: 106, w: 754, h: 574 };          // mapa principal
-  const COL = { x: 840, w: 256 };                          // columna derecha
+  const MAPA = { x: 52, y: 106, w: 716, h: 574 };          // mapa principal
+  const COL = { x: 800, w: 300 };                          // columna derecha
   const MM_POR_PX = 297 / PW;
   const VERDE = '#1f3a2b', ORO = '#c9a93a';
 
@@ -158,6 +166,7 @@
     lotes.forEach((l) => {
       if (!l.geojson) return;
       svg += `<path d="${ruta(l.geojson)}" fill="${colorDe(l)}" fill-opacity=".78" stroke="#fff" stroke-width="1.3" fill-rule="evenodd"/>`;
+      if (esRastrojo(l)) svg += `<path d="${ruta(l.geojson)}" fill="url(#rayR)" fill-rule="evenodd"/>`;
     });
     elementos.forEach((e) => {
       if (!e.geojson) return;
@@ -183,10 +192,25 @@
       const r = l.geojson && anilloMayor(l.geojson);
       if (!r) return;
       const [x, y] = v.P(...centroAnillo(r));
-      svg += `<text x="${txt(x)}" y="${txt(y + 4)}" text-anchor="middle" class="r-lote">${prefijo}${String(l.num_lote).padStart(2, '0')}</text>`;
+      svg += `<circle cx="${txt(x)}" cy="${txt(y)}" r="9" fill="#fff" stroke="#222" stroke-width="1.3"/>` +
+        `<text x="${txt(x)}" y="${txt(y + 3.8)}" text-anchor="middle" class="r-lote">${l.num_lote}</text>`;
     });
     return svg;
   }
+
+  const esRastrojo = (l) => /rastrojo/i.test(l.cultivo || '');
+  const RAYADO_R = '<pattern id="rayR" patternUnits="userSpaceOnUse" width="7" height="7" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="7" stroke="#3f5f2a" stroke-width="1.6" stroke-opacity=".75"/></pattern>';
+  // Nombre corto y explicación sencilla del uso para la leyenda
+  const DESC_USO = { 'Bosque de galería': 'monte a la orilla de quebradas y caños', 'Rastrojo (regeneración natural)': ['Rastrojo', 'monte que se está recuperando solo'],
+    'Agricultura campesina (patio productivo)': ['Patio productivo', 'agricultura campesina'], 'Humedal': 'zona que se encharca o inunda' };
+  function nombreUso(u) {
+    const d = DESC_USO[u];
+    if (Array.isArray(d)) return d;
+    if (d) return [u, d];
+    const m = /^(.*?)\s*\((.*)\)\s*$/.exec(u);
+    return m ? [m[1], m[2]] : [u, ''];
+  }
+  const listaNum = (ns) => { const a = [...new Set(ns)].sort((x, y) => x - y); return a.length > 1 ? a.slice(0, -1).join(', ') + ' y ' + a[a.length - 1] : String(a[0]); };
 
   // Cuadrícula en Origen Nacional: cruces, marco ajedrezado y coordenadas
   function cuadricula(v) {
@@ -201,7 +225,7 @@
     const pasos = [10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 2500, 5000, 10000, 20000, 25000, 50000];
     const paso = pasos.find((s) => (e1 - e0) / s <= 9) || 100000;
     const aPx = (e, n) => { const [lon, lat] = inv([e, n]); return v.P(lon, lat); };
-    const fmt = (n) => Math.round(n).toLocaleString('en-US');
+    const fmt = (n) => Math.round(n).toLocaleString('es-CO');
     let cruces = '', rotulos = '';
     const xs = [], ys = [];
     for (let e = Math.ceil(e0 / paso) * paso; e <= e1; e += paso) {
@@ -318,23 +342,38 @@
     const mes = new Date().toLocaleDateString('es-CO', { month: 'long', year: 'numeric' });
     const ctx = contexto(v, ref), grid = cuadricula(v);
 
-    // Convenciones
+    // Leyenda: cada uso con su color, los lotes donde está y el área (las áreas suman exacto el área del predio)
     const usos = {};
-    lotes.forEach((l) => { if (!l.geojson) return; const k = l.cultivo || 'Sin uso definido'; (usos[k] = usos[k] || { col: colorDe(l), ha: 0 }).ha += area(l); });
+    lotes.forEach((l) => { if (!l.geojson) return; const k = l.cultivo || 'Sin uso definido';
+      const u = usos[k] = usos[k] || { col: colorDe(l), ha: 0, nums: [], rastrojo: esRastrojo(l) }; u.ha += area(l); u.nums.push(l.num_lote); });
+    const lista = Object.entries(usos).sort((a, b) => b[1].ha - a[1].ha);
+    const total = Number(p.area_sig_ha) || lista.reduce((t, [, x]) => t + x.ha, 0);
+    const suma = lista.reduce((t, [, x]) => t + x.ha, 0);
+    const hueco = total - suma >= 0.005 ? total - suma : 0;
+    const rep = repartir(lista.map(([, x]) => x.ha).concat(hueco ? [hueco] : []), total);
+    const filaUso = ([u, x], i) => {
+      const [nom, desc] = nombreUso(u);
+      const fondo = x.rastrojo ? `background:repeating-linear-gradient(45deg, ${x.col} 0 3px, #3f5f2a 3px 4.5px)` : `background:${x.col};opacity:.85`;
+      return `<div class="lu"><i class="s-caja" style="${fondo}"></i><div class="lu-t"><b>${esc(nom)}</b> <span>(lote${x.nums.length > 1 ? 's' : ''} ${listaNum(x.nums)})</span>${desc ? `<small>${esc(desc)}</small>` : ''}</div><em>${num(rep[i], 2, true)} ha</em></div>`;
+    };
+    const filasUso = lista.map(filaUso).join('') + (hueco ? `<div class="lu"><i class="s-caja" style="background:#fff;border:1px dashed #999"></i><div class="lu-t"><b>Área sin lote</b></div><em>${num(rep[rep.length - 1], 2, true)} ha</em></div>` : '');
     const els = {};
     elementos.forEach((e) => { if (e.geojson && !els[e.tipo]) els[e.tipo] = [colorEl(e), e.geometria, e.grupo]; });
     const item = (simb, t) => `<div class="cv">${simb}<span>${t}</span></div>`;
     const caja = (estilo) => `<i class="s-caja" style="${estilo}"></i>`;
-    const items = [item(caja('border:2.4px solid #111;background:#fff'), 'Predio (límite)')]
-      .concat(Object.entries(usos).sort((a, b) => b[1].ha - a[1].ha).map(([u, x]) => item(caja(`background:${x.col};opacity:.85`), `${esc(u)} <em>${num(x.ha, 2)} ha</em>`)))
+    const otros = [item(caja('border:2.4px solid #111;background:#fff'), 'Límite del predio')]
       .concat(Object.entries(els).map(([t, [col, g, gr]]) => item(g === 'punto' ? `<i class="s-punto" style="background:${col}"></i>`
         : g === 'area' ? caja(`background:${col};opacity:.45;border:1px dashed ${col}`)
           : `<i class="s-linea" style="${gr === 'Vial' ? 'border-top:3px dashed ' + col : 'border-top:3px solid ' + col}"></i>`, esc(t))))
-      .concat(ref.verSel ? [item(caja('border:1px solid #7d796c;background:#fff'), 'Vereda del predio')] : [])
-      .concat((ref.veredasVista || []).length > (ref.verSel ? 1 : 0) ? [item(`<i class="s-caja rayado"></i>`, 'Vereda vecina')] : [])
       .concat((ref.riosVista || []).length ? [item('<i class="s-linea" style="border-top:2px solid #5b9bd5"></i>', 'Ríos y quebradas')] : [])
       .concat((ref.viasVista || []).length ? [item('<i class="s-linea" style="border-top:2px solid #8d8577"></i>', 'Vías')] : [])
-      .concat([item(`<i class="s-lote">${prefijo}01</i>`, 'Número de lote')]);
+      .concat(ref.verSel ? [item(caja('border:1px solid #7d796c;background:#fff'), 'Vereda del predio')] : [])
+      .concat((ref.veredasVista || []).length > (ref.verSel ? 1 : 0) ? [item(`<i class="s-caja rayado"></i>`, 'Vereda vecina')] : [])
+      .concat([item('<i class="s-num">8</i>', 'Número de lote')]);
+    const leyenda = `<div class="ley-cab"><span>Leyenda – usos del predio</span><span>Área total: ${num(total, 2, true)} ha</span></div>
+      <div class="lus">${filasUso}</div>
+      <div class="ley-sub">Otros elementos del mapa</div>
+      <div class="cvs">${otros.join('')}</div>`;
 
     // Escala (barra de 4 tramos, como en el atlas)
     const latC = lonlat(v.x0 + MAPA.w / (2 * v.S), v.y0 + MAPA.h / (2 * v.S))[1];
@@ -355,12 +394,13 @@
     return `<div class="pagina">
       <div class="cab">
         <div class="cab-t">${esc(titulo)} – ${esc(String(p.nombre || p.cod_predio || '').toUpperCase())}</div>
-        <div class="cab-s">${esc(sub)}</div></div>
+        <div class="cab-s">${esc(sub)}</div>
+        <img class="cab-logo" src="${esc(logos.zap)}" alt="ZAP · Zonificación Ambiental Participativa"></div>
       <div class="ajedrez">${grid.marco}</div>
       <svg class="marco" width="${PW}" height="${PH}" viewBox="0 0 ${PW} ${PH}"><g class="coord">${grid.rotulos}</g></svg>
       <div class="mapa" style="left:${MAPA.x}px;top:${MAPA.y}px;width:${MAPA.w}px;height:${MAPA.h}px">
         <svg width="${MAPA.w}" height="${MAPA.h}" viewBox="0 0 ${MAPA.w} ${MAPA.h}">
-          <defs>${RAYADO('rayM')}</defs>
+          <defs>${RAYADO('rayM')}${RAYADO_R}</defs>
           <rect width="${MAPA.w}" height="${MAPA.h}" fill="#fff"/>
           ${ctx.fondo}${grid.cruces}${ctx.bordes}${ctx.lineas}${ctx.rotulos}
           ${formas(v, p, lotes, elementos, colorDe, colorEl, prefijo)}
@@ -368,11 +408,10 @@
       </div>
       <div class="col" style="left:${COL.x}px;width:${COL.w}px">
         <div class="pan-t">Localización en el ${esc(nomDpto)}</div>
-        <div class="pan-m">${ref.mpios.length ? insetDpto(ref, COL.w - 2, 128) : '<p class="sin-capa">Sin cartografía de referencia.</p>'}</div>
+        <div class="pan-m">${ref.mpios.length ? insetDpto(ref, COL.w - 2, 104) : '<p class="sin-capa">Sin cartografía de referencia.</p>'}</div>
         <div class="pan-t">Municipio de ${esc(p.municipio || '—')}</div>
-        <div class="pan-m">${insetMpio(ref, COL.w - 2, 128, cajaPredio)}</div>
-        <div class="pan-t">Convenciones</div>
-        <div class="cvs">${items.join('')}</div>
+        <div class="pan-m">${insetMpio(ref, COL.w - 2, 104, cajaPredio)}</div>
+        ${leyenda}
         <div class="ne">
           <div class="norte"><svg width="40" height="58" viewBox="-20 -30 40 58">
             <defs><pattern id="rayN" patternUnits="userSpaceOnUse" width="3" height="3" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="3" stroke="#111" stroke-width="1"/></pattern></defs>
@@ -386,8 +425,7 @@
           ${tecnico ? 'Elaboró: ' + esc(tecnico) + '<br>' : ''}Corporación Biocomercio Sostenible · ${esc(mes)}</div>
       </div>
       <div class="pie">
-        <img class="l-inst" src="${esc(logos.inst)}" alt="Instituto Humboldt">
-        <div class="l-col"><div>En colaboración con</div><img src="${esc(logos.cbs)}" alt="Corporación Biocomercio Sostenible"></div>
+        <img class="l-inst" src="${esc(logos.inst)}" alt="Fondo para la Vida y la Biodiversidad · Ministerio de Ambiente · Instituto Humboldt">
       </div>
     </div>`;
   }
@@ -405,6 +443,8 @@
   .pagina { position: relative; width: ${PW}px; height: ${PH}px; margin: 14px auto; background: #fff; box-shadow: 0 2px 14px rgba(0,0,0,.18); overflow: hidden;
     border: 2px solid ${VERDE}; }
   .cab { position: absolute; left: 0; top: 0; width: 100%; height: 70px; background: ${VERDE}; border-bottom: 5px solid ${ORO}; padding: 12px 22px 0; color: #fff; }
+  .cab { padding-right: 200px; }
+  .cab-logo { position: absolute; right: 18px; top: 9px; height: 52px; }
   .cab-t { font-size: 23px; font-weight: 700; letter-spacing: .01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .cab-s { font-size: 11.5px; color: #dfe8d8; margin-top: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .marco { position: absolute; left: -2px; top: -2px; }
@@ -413,7 +453,7 @@
   .mapa { position: absolute; overflow: hidden; background: #fff; }
   .mapa svg { display: block; }
   .r-vereda { font-size: 10px; font-weight: 700; fill: #6f6b5f; letter-spacing: .06em; paint-order: stroke; stroke: #fff; stroke-width: 3px; }
-  .r-lote { font-size: 11px; font-weight: 700; fill: #111; paint-order: stroke; stroke: #fff; stroke-width: 3px; }
+  .r-lote { font-size: 10px; font-weight: 700; fill: #111; }
   .col { position: absolute; top: 96px; }
   .pan-t { background: ${VERDE}; color: #fff; font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .03em;
     padding: 5px 8px 4px; border-bottom: 2.5px solid ${ORO}; }
@@ -422,7 +462,20 @@
   .r-mini { font-size: 8.5px; fill: #222; paint-order: stroke; stroke: #fff; stroke-width: 2.5px; }
   .r-vecino { font-size: 8.5px; font-weight: 700; fill: #555; paint-order: stroke; stroke: #fff; stroke-width: 2.5px; }
   .sin-capa { font-size: 11px; color: #5b665a; padding: 34px 6px; text-align: center; margin: 0; }
-  .cvs { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 8px; margin: 7px 0 6px; font-size: 9px; line-height: 1.15; }
+  .ley-cab { display: flex; justify-content: space-between; background: ${VERDE}; color: #fff; font-size: 10.5px; font-weight: 700; padding: 5px 8px 4px;
+    border-bottom: 2.5px solid ${ORO}; text-transform: uppercase; letter-spacing: .02em; }
+  .ley-cab span:last-child { text-transform: none; font-weight: 600; }
+  .lus { margin: 5px 0 4px; }
+  .lu { display: flex; align-items: flex-start; gap: 6px; font-size: 9.5px; line-height: 1.2; padding: 1.5px 0; }
+  .lu .s-caja { margin-top: 1px; border: .8px solid #555; }
+  .lu-t { flex: 1; min-width: 0; }
+  .lu-t span { color: #666; }
+  .lu-t small { display: block; color: #666; font-size: 8.3px; }
+  .lu em { font-style: normal; white-space: nowrap; }
+  .ley-sub { background: #ececec; color: #444; font-size: 9px; font-weight: 700; text-transform: uppercase; padding: 3px 6px; border-radius: 3px; margin-top: 3px; }
+  .s-num { flex: none; display: inline-block; width: 15px; height: 15px; border: 1.2px solid #222; border-radius: 50%; text-align: center; font-style: normal;
+    font-weight: 700; font-size: 8.5px; line-height: 13px; margin: 0 1.5px; }
+  .cvs { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 8px; margin: 5px 0 4px; font-size: 9px; line-height: 1.15; }
   .cv { display: flex; align-items: center; gap: 5px; min-width: 0; }
   .cv span { min-width: 0; }
   .cv em { font-style: normal; color: #666; }
@@ -439,7 +492,8 @@
   .barra text { font-size: 8px; fill: #111; }
   .fuentes { font-size: 7.4px; color: #444; line-height: 1.35; margin-top: 7px; }
   .pie { position: absolute; left: 22px; right: 22px; bottom: 6px; height: 74px; border-top: 2px solid ${ORO}; display: flex; align-items: center; justify-content: space-between; }
-  .l-inst { height: 60px; }
+  .pie { justify-content: center; }
+  .l-inst { height: 68px; }
   .l-col { display: flex; align-items: center; gap: 12px; color: #3e6b2f; font-size: 15px; }
   .l-col img { height: 50px; }
   .aviso-p { text-align: center; padding: 120px 30px; color: #5b665a; font-size: 15px; }
@@ -496,12 +550,12 @@
     const [nomDpto, carpeta] = DPTO[cod] || ['—', null];
     const base = d.base || '';
     const ruta = (n) => base + 'capas/' + carpeta + '/' + n + '.geojson';
-    const [municipios, veredas, rios, vias, cbs, inst] = await Promise.all([
+    const [municipios, veredas, rios, vias, zap, inst] = await Promise.all([
       carpeta ? capa(ruta('municipios')).catch(() => null) : null,
       carpeta ? capa(ruta('veredas')).catch(() => null) : null,
       carpeta ? capa(ruta('rios')).catch(() => null) : null,
       carpeta ? capa(ruta('vias')).catch(() => null) : null,
-      aDataURL(base + 'img/logo-cbs-horizontal.png'), aDataURL(base + 'img/logo-humboldt.jpg')]);
+      aDataURL(base + 'img/logo-zap-blanco.png'), aDataURL(base + 'img/logos-socios-zap.png')]);
 
     const conGeom = (x) => (x || []).filter((e) => e.geojson);
     const lotes = conGeom(d.lotes), lotesP = conGeom(d.lotesProp);
@@ -537,10 +591,10 @@
 
     const nomVereda = p.vereda || (verSel && verSel.properties.nombre) || '';
     const sub = [`Departamento del ${nomDpto}`, `Municipio de ${p.municipio || '—'}`, nomVereda ? (/^vereda/i.test(nomVereda) ? nomVereda : 'Vereda ' + nomVereda) : null,
-      `Código ${p.cod_predio}`, p.cod_humboldt ? `Código Humboldt ${p.cod_humboldt}` : null, p.area_sig_ha != null ? `${num(p.area_sig_ha, 2)} ha` : null, 'PPS · ZAP II'].filter(Boolean).join('  ·  ');
+      `Código ${p.cod_predio}`, p.cod_humboldt ? `Código Humboldt ${p.cod_humboldt}` : null, p.area_sig_ha != null ? `${num(p.area_sig_ha, 2, true)} ha` : null, 'PPS · ZAP II'].filter(Boolean).join('  ·  ');
     const nomArch = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^A-Za-z0-9_-]+/g, '_');
     const html = pags.map((pg) => plancha({ v, ref, titulo: pg.titulo, sub, predio: p, lotes: pg.lotes, elementos: pg.elementos,
-      colorDe: d.colorDe, colorEl: d.colorElemento || (() => '#1e88e5'), prefijo: pg.prefijo, logos: { cbs, inst }, tecnico: d.tecnico, nomDpto, cajaPredio: v.ll })
+      colorDe: d.colorDe, colorEl: d.colorElemento || (() => '#1e88e5'), prefijo: pg.prefijo, logos: { zap, inst }, tecnico: d.tecnico, nomDpto, cajaPredio: v.ll })
       .replace('<div class="pagina">', `<div class="pagina" data-archivo="Mapa_${pg.id === 'actual' ? 'finca_hoy' : 'finca_sonada'}_${nomArch(p.cod_predio)}">`));
     return { pags, html, archivo: 'Mapas_' + nomArch(p.cod_predio) };
   }
