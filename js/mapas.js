@@ -426,6 +426,7 @@
       </div>
       <div class="pie">
         <img class="l-inst" src="${esc(logos.inst)}" alt="Fondo para la Vida y la Biodiversidad · Ministerio de Ambiente · Instituto Humboldt">
+        <div class="l-col"><div>En colaboración con</div><img src="${esc(logos.cbs)}" alt="Corporación Biocomercio Sostenible"></div>
       </div>
     </div>`;
   }
@@ -492,7 +493,7 @@
   .barra text { font-size: 8px; fill: #111; }
   .fuentes { font-size: 7.4px; color: #444; line-height: 1.35; margin-top: 7px; }
   .pie { position: absolute; left: 22px; right: 22px; bottom: 6px; height: 74px; border-top: 2px solid ${ORO}; display: flex; align-items: center; justify-content: space-between; }
-  .pie { justify-content: center; }
+  .pie { justify-content: space-between; padding: 0 10px; }
   .l-inst { height: 68px; }
   .l-col { display: flex; align-items: center; gap: 12px; color: #3e6b2f; font-size: 15px; }
   .l-col img { height: 50px; }
@@ -550,12 +551,12 @@
     const [nomDpto, carpeta] = DPTO[cod] || ['—', null];
     const base = d.base || '';
     const ruta = (n) => base + 'capas/' + carpeta + '/' + n + '.geojson';
-    const [municipios, veredas, rios, vias, zap, inst] = await Promise.all([
+    const [municipios, veredas, rios, vias, zap, inst, cbs] = await Promise.all([
       carpeta ? capa(ruta('municipios')).catch(() => null) : null,
       carpeta ? capa(ruta('veredas')).catch(() => null) : null,
       carpeta ? capa(ruta('rios')).catch(() => null) : null,
       carpeta ? capa(ruta('vias')).catch(() => null) : null,
-      aDataURL(base + 'img/logo-zap-blanco.png'), aDataURL(base + 'img/logos-socios-zap.png')]);
+      aDataURL(base + 'img/logo-zap-blanco.png'), aDataURL(base + 'img/logos-socios-zap.png'), aDataURL(base + 'img/logo-cbs-horizontal.png')]);
 
     const conGeom = (x) => (x || []).filter((e) => e.geojson);
     const lotes = conGeom(d.lotes), lotesP = conGeom(d.lotesProp);
@@ -594,7 +595,7 @@
       `Código ${p.cod_predio}`, p.cod_humboldt ? `Código Humboldt ${p.cod_humboldt}` : null, p.area_sig_ha != null ? `${num(p.area_sig_ha, 2, true)} ha` : null, 'PPS · ZAP II'].filter(Boolean).join('  ·  ');
     const nomArch = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^A-Za-z0-9_-]+/g, '_');
     const html = pags.map((pg) => plancha({ v, ref, titulo: pg.titulo, sub, predio: p, lotes: pg.lotes, elementos: pg.elementos,
-      colorDe: d.colorDe, colorEl: d.colorElemento || (() => '#1e88e5'), prefijo: pg.prefijo, logos: { zap, inst }, tecnico: d.tecnico, nomDpto, cajaPredio: v.ll })
+      colorDe: d.colorDe, colorEl: d.colorElemento || (() => '#1e88e5'), prefijo: pg.prefijo, logos: { zap, inst, cbs }, tecnico: d.tecnico, nomDpto, cajaPredio: v.ll })
       .replace('<div class="pagina">', `<div class="pagina" data-archivo="Mapa_${pg.id === 'actual' ? 'finca_hoy' : 'finca_sonada'}_${nomArch(p.cod_predio)}">`));
     return { pags, html, archivo: 'Mapas_' + nomArch(p.cod_predio) };
   }
