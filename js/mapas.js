@@ -1,24 +1,25 @@
 /* =====================================================================
    Sigpredial · CBS — Mapas del plan predial (finca hoy y finca soñada)
-   Hoja A4 horizontal: el predio ocupa el mapa y los elementos del mapa
-   (rótulo, ubicación departamento → municipio, leyenda, norte y escala)
-   se acomodan solos en las partes del mapa donde no hay formas dibujadas.
-   Se imprime, se guarda en PDF o se descarga como imagen.
+   Plancha A4 horizontal con el mismo diseño del atlas de ZAP 1: franja de
+   título, mapa del predio en fondo blanco con cuadrícula en Origen Nacional,
+   columna con la localización (departamento → municipio) y las convenciones,
+   y franja de logos. Se imprime, se guarda en PDF o se descarga como imagen.
    ===================================================================== */
 (function () {
   'use strict';
 
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g,
     (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  // Mismo formato de números del atlas de ZAP 1 (QGIS): 4,705,200 · 9.45
   const num = (n, d = 2) => (n === null || n === undefined || n === '' || Number.isNaN(Number(n))) ? '—'
-    : Number(n).toLocaleString('es-CO', { maximumFractionDigits: d });
+    : Number(n).toLocaleString('en-US', { maximumFractionDigits: d });
 
-  // Hoja A4 horizontal a 96 ppp (297 × 210 mm)
+  // ---------------- Plancha A4 horizontal a 96 ppp (297 × 210 mm) ----------------
   const PW = 1123, PH = 794;
-  const MARGEN = 18, BANDA = 24;                       // margen blanco y franja de coordenadas
-  const MX = MARGEN + BANDA, MY = MARGEN + BANDA;       // esquina del mapa en la hoja
-  const W = PW - 2 * MX, H = PH - 2 * MY;              // tamaño del mapa
+  const MAPA = { x: 52, y: 106, w: 754, h: 574 };          // mapa principal
+  const COL = { x: 840, w: 256 };                          // columna derecha
   const MM_POR_PX = 297 / PW;
+  const VERDE = '#1f3a2b', ORO = '#c9a93a';
 
   const DPTO = { '18': ['Caquetá', 'caqueta'], '50': ['Meta', 'meta'] };
   const ON = '+proj=tmerc +lat_0=4 +lon_0=-73 +k=0.9992 +x_0=5000000 +y_0=2000000 +ellps=GRS80 +towgs84=0,0,0,0,0,0,0 +units=m +no_defs';
@@ -42,7 +43,6 @@
     if (g && g.coordinates) rec(g.coordinates);
     return out;
   }
-  // Web Mercator a zoom 0 (0..256) y su inversa
   function mundo(lon, lat) {
     const s = Math.sin(lat * Math.PI / 180);
     return [(lon + 180) / 360 * 256, (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * 256];
@@ -70,7 +70,6 @@
   function enGeom(pt, g) {
     return anillos(g).some((p) => p.length && enAnillo(pt, p[0]) && !p.slice(1).some((h) => enAnillo(pt, h)));
   }
-  // Lote más grande de una geometría (para la etiqueta)
   function anilloMayor(g) {
     let mejor = null, area = -1;
     anillos(g).forEach((p) => {
@@ -80,8 +79,14 @@
     });
     return mejor;
   }
+  function cajaDe(geoms) {
+    let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity;
+    geoms.forEach((g) => coords(g).forEach(([x, y]) => { a = Math.min(a, x); c = Math.max(c, x); b = Math.min(b, y); d = Math.max(d, y); }));
+    return [a, b, c, d];
+  }
+  const cruzaCaja = (g, [a, b, c, d]) => { const [x0, y0, x1, y1] = cajaDe([g]); return x1 >= a && x0 <= c && y1 >= b && y0 <= d; };
 
-  // ---------------- Capas de referencia (departamento y municipio) ----------------
+  // ---------------- Capas de referencia ----------------
   const cache = {};
   function capa(url) {
     if (!cache[url]) {
@@ -97,318 +102,292 @@
     } catch (e) { return url; }
   }
 
-  // ---------------- Vista del mapa principal ----------------
+  // ---------------- Vista del mapa principal (Web Mercator) ----------------
   function vista(caja, f) {
     const [bx0, by0, bx1, by1] = caja;
     const bw = Math.max(bx1 - bx0, 1e-9), bh = Math.max(by1 - by0, 1e-9);
-    let S = Math.min(W * f / bw, H * f / bh);
-    S = Math.min(S, Math.pow(2, 19.6));                 // predios muy pequeños: sin pasar de ~1:500
+    let S = Math.min(MAPA.w * f / bw, MAPA.h * f / bh);
+    S = Math.min(S, Math.pow(2, 19.6));                  // predios muy pequeños: sin pasar de ~1:500
     const cx = (bx0 + bx1) / 2, cy = (by0 + by1) / 2;
-    const x0 = cx - W / (2 * S), y0 = cy - H / (2 * S);
+    const x0 = cx - MAPA.w / (2 * S), y0 = cy - MAPA.h / (2 * S);
     const P = (lon, lat) => { const [x, y] = mundo(lon, lat); return [(x - x0) * S, (y - y0) * S]; };
-    return { S, x0, y0, P };
+    const [lo0, la1] = lonlat(x0, y0), [lo1, la0] = lonlat(x0 + MAPA.w / S, y0 + MAPA.h / S);
+    return { S, x0, y0, P, ll: [lo0, la0, lo1, la1] };
   }
+  const txt = (n) => n.toFixed(1);
+  const rutaPol = (P) => (g) => anillos(g).map((p) => p.map((r) =>
+    'M' + r.map(([lon, lat]) => P(lon, lat).map(txt).join(',')).join('L') + 'Z').join('')).join('');
+  const rutaLin = (P) => (ln) => 'M' + ln.map(([lon, lat]) => P(lon, lat).map(txt).join(',')).join('L');
 
-  // Máscara de lo dibujado (para no tapar formas con los recuadros), en celdas de 4 px
-  const CELDA = 4;
-  function mascara(v, capas) {
-    const mw = Math.ceil(W / CELDA), mh = Math.ceil(H / CELDA);
-    const c = document.createElement('canvas'); c.width = mw; c.height = mh;
-    const ctx = c.getContext('2d');
-    ctx.scale(1 / CELDA, 1 / CELDA);
-    ctx.fillStyle = '#000'; ctx.strokeStyle = '#000'; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
-    const trazo = (r) => { r.forEach(([lon, lat], i) => { const [x, y] = v.P(lon, lat); if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); }); };
-    capas.forEach((g) => {
-      if (!g) return;
-      const an = anillos(g);
-      if (an.length) {
-        ctx.beginPath(); an.forEach((p) => p.forEach(trazo)); ctx.fill('evenodd');
-        ctx.lineWidth = 14; ctx.stroke();
-      }
-      lineasDe(g).forEach((ln) => { ctx.beginPath(); trazo(ln); ctx.lineWidth = 12; ctx.stroke(); });
-      if (g.type === 'Point') { const [x, y] = v.P(...g.coordinates); ctx.beginPath(); ctx.arc(x, y, 10, 0, 7); ctx.fill(); }
+  // Patrón rayado de los vecinos (como los municipios vecinos del atlas de ZAP 1)
+  const RAYADO = (id) => `<pattern id="${id}" patternUnits="userSpaceOnUse" width="9" height="9" patternTransform="rotate(45)">
+      <rect width="9" height="9" fill="#fff"/><line x1="0" y1="0" x2="0" y2="9" stroke="#9e9a8c" stroke-width="1"/></pattern>`;
+
+  // Contexto: veredas (la del predio en blanco, las demás rayadas), ríos y vías
+  function contexto(v, ref) {
+    const ruta = rutaPol(v.P), lin = rutaLin(v.P);
+    let fondo = '', bordes = '', lineas = '', rotulos = '';
+    const caja = v.ll;
+    (ref.veredasVista || []).forEach((f) => {
+      const d = ruta(f.geometry);
+      if (f !== ref.verSel) fondo += `<path d="${d}" fill="url(#rayM)" fill-rule="evenodd"/>`;
+      bordes += `<path d="${d}" fill="none" stroke="#7d796c" stroke-width="1" fill-rule="evenodd"/>`;
     });
-    const d = ctx.getImageData(0, 0, mw, mh).data;
-    // Suma acumulada para contar celdas ocupadas en cualquier rectángulo
-    const I = new Float64Array((mw + 1) * (mh + 1));
-    for (let y = 0; y < mh; y++) {
-      let fila = 0;
-      for (let x = 0; x < mw; x++) {
-        fila += d[(y * mw + x) * 4 + 3] > 20 ? 1 : 0;
-        I[(y + 1) * (mw + 1) + x + 1] = I[y * (mw + 1) + x + 1] + fila;
-      }
+    if (ref.mpioSel && cruzaCaja(ref.mpioSel.geometry, caja)) {
+      bordes += `<path d="${ruta(ref.mpioSel.geometry)}" fill="none" stroke="#333" stroke-width="2.2" fill-rule="evenodd"/>`;
     }
-    return (x, y, w, h) => {
-      const a = Math.max(0, Math.floor(x / CELDA)), b = Math.max(0, Math.floor(y / CELDA));
-      const e = Math.min(mw, Math.ceil((x + w) / CELDA)), f = Math.min(mh, Math.ceil((y + h) / CELDA));
-      if (e <= a || f <= b) return 0;
-      return I[f * (mw + 1) + e] - I[b * (mw + 1) + e] - I[f * (mw + 1) + a] + I[b * (mw + 1) + a];
-    };
-  }
-
-  // Acomoda los recuadros (del más grande al más pequeño) pegados al borde del mapa,
-  // donde tapen menos formas y sin montarse entre sí. Prefiere las esquinas.
-  function acomodar(suma, cajas) {
-    const m = 12, paso = 12, sep = 10, puestos = [];
-    let tapado = 0;
-    cajas.forEach((c) => {
-      const cand = [];
-      for (let x = m; x <= W - c.w - m; x += paso) { cand.push([x, m]); cand.push([x, H - c.h - m]); }
-      for (let y = m; y <= H - c.h - m; y += paso) { cand.push([m, y]); cand.push([W - c.w - m, y]); }
-      cand.push([W - c.w - m, m], [W - c.w - m, H - c.h - m], [m, H - c.h - m]);
-      let mejor = null, costo = Infinity;
-      cand.forEach(([x, y]) => {
-        let choque = 0;
-        puestos.forEach((q) => {
-          const ox = Math.min(x + c.w + sep, q.x + q.w) - Math.max(x - sep, q.x);
-          const oy = Math.min(y + c.h + sep, q.y + q.h) - Math.max(y - sep, q.y);
-          if (ox > 0 && oy > 0) choque += ox * oy;
-        });
-        const esquina = Math.min(Math.hypot(x, y), Math.hypot(W - x - c.w, y), Math.hypot(x, H - y - c.h), Math.hypot(W - x - c.w, H - y - c.h));
-        const k = suma(x - 4, y - 4, c.w + 8, c.h + 8) * 10 + choque * 1000 + esquina * 0.01;
-        if (k < costo) { costo = k; mejor = { x, y, w: c.w, h: c.h, id: c.id }; }
-      });
-      puestos.push(mejor);
-      tapado += Math.floor(costo / 10);
+    (ref.viasVista || []).forEach((f) => lineasDe(f.geometry).forEach((ln) => {
+      lineas += `<path d="${lin(ln)}" fill="none" stroke="#fff" stroke-width="3.4"/><path d="${lin(ln)}" fill="none" stroke="#8d8577" stroke-width="1.6"/>`;
+    }));
+    (ref.riosVista || []).forEach((f) => lineasDe(f.geometry).forEach((ln) => {
+      lineas += `<path d="${lin(ln)}" fill="none" stroke="#5b9bd5" stroke-width="${f.properties && f.properties.c <= 1 ? 2.2 : 1.4}"/>`;
+    }));
+    (ref.veredasVista || []).forEach((f) => {
+      const pr = f.properties || {};
+      if (pr.lx == null || pr.ly == null) return;
+      const [x, y] = v.P(pr.lx, pr.ly);
+      if (x < 40 || x > MAPA.w - 40 || y < 16 || y > MAPA.h - 16) return;
+      rotulos += `<text x="${txt(x)}" y="${txt(y)}" text-anchor="middle" class="r-vereda">${esc(String(pr.nombre || '').toUpperCase())}</text>`;
     });
-    return { puestos, tapado };
-  }
-
-  // ---------------- Dibujo del mapa principal ----------------
-  function teselas(v) {
-    const z = Math.max(1, Math.min(18, Math.ceil(Math.log2(v.S * 1.25))));
-    const k = Math.pow(2, z);                     // mundo → píxeles de tesela
-    const lado = 256 * v.S / k;                   // lado de la tesela en la hoja
-    const tx0 = Math.floor(v.x0 * k / 256), tx1 = Math.floor((v.x0 + W / v.S) * k / 256);
-    const ty0 = Math.floor(v.y0 * k / 256), ty1 = Math.floor((v.y0 + H / v.S) * k / 256);
-    let html = '';
-    for (let tx = tx0; tx <= tx1; tx++) {
-      for (let ty = ty0; ty <= ty1; ty++) {
-        const left = (tx * 256 / k - v.x0) * v.S, top = (ty * 256 / k - v.y0) * v.S;
-        html += `<img crossorigin="anonymous" onerror="this.onerror=null;this.removeAttribute('crossorigin');this.src=this.src" ` +
-          `src="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${ty}/${tx}" ` +
-          `style="left:${left.toFixed(2)}px;top:${top.toFixed(2)}px;width:${(lado + 0.6).toFixed(2)}px;height:${(lado + 0.6).toFixed(2)}px" alt="">`;
-      }
-    }
-    return html;
+    return { fondo, bordes, lineas, rotulos };
   }
 
   function formas(v, predio, lotes, elementos, colorDe, colorEl, prefijo) {
-    const ruta = (g) => anillos(g).map((p) => p.map((r) =>
-      'M' + r.map(([lon, lat]) => v.P(lon, lat).map((n) => n.toFixed(1)).join(',')).join('L') + 'Z').join('')).join('');
+    const ruta = rutaPol(v.P), lin = rutaLin(v.P);
     let svg = '';
     lotes.forEach((l) => {
       if (!l.geojson) return;
-      svg += `<path d="${ruta(l.geojson)}" fill="${colorDe(l)}" fill-opacity=".58" stroke="#fff" stroke-width="1.6" fill-rule="evenodd"/>`;
+      svg += `<path d="${ruta(l.geojson)}" fill="${colorDe(l)}" fill-opacity=".78" stroke="#fff" stroke-width="1.3" fill-rule="evenodd"/>`;
     });
     elementos.forEach((e) => {
       if (!e.geojson) return;
       const col = colorEl(e);
       if (e.geometria === 'area') {
-        svg += `<path d="${ruta(e.geojson)}" fill="${col}" fill-opacity=".3" stroke="${col}" stroke-width="2" stroke-dasharray="6 4" fill-rule="evenodd"/>`;
+        svg += `<path d="${ruta(e.geojson)}" fill="${col}" fill-opacity=".3" stroke="${col}" stroke-width="1.8" stroke-dasharray="6 4" fill-rule="evenodd"/>`;
         return;
       }
       lineasDe(e.geojson).forEach((ln) => {
-        const d = 'M' + ln.map(([lon, lat]) => v.P(lon, lat).map((n) => n.toFixed(1)).join(',')).join('L');
-        svg += `<path d="${d}" fill="none" stroke="#fff" stroke-width="5" stroke-opacity=".85"/>`;
-        svg += `<path d="${d}" fill="none" stroke="${col}" stroke-width="3"${e.grupo === 'Vial' ? ' stroke-dasharray="7 4"' : ''}/>`;
+        svg += `<path d="${lin(ln)}" fill="none" stroke="#fff" stroke-width="4.5"/>`;
+        svg += `<path d="${lin(ln)}" fill="none" stroke="${col}" stroke-width="2.6"${e.grupo === 'Vial' ? ' stroke-dasharray="7 4"' : ''}/>`;
       });
       if (e.geojson.type === 'Point') {
         const [x, y] = v.P(...e.geojson.coordinates);
-        svg += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="6" fill="${col}" stroke="#fff" stroke-width="2"/>`;
+        svg += `<circle cx="${txt(x)}" cy="${txt(y)}" r="5.5" fill="${col}" stroke="#fff" stroke-width="1.8"/>`;
       }
     });
     if (predio.geojson) {
-      svg += `<path d="${ruta(predio.geojson)}" fill="none" stroke="#000" stroke-opacity=".45" stroke-width="6.5" fill-rule="evenodd"/>`;
-      svg += `<path d="${ruta(predio.geojson)}" fill="none" stroke="#E1CC11" stroke-width="3.4" fill-rule="evenodd"/>`;
+      svg += `<path d="${ruta(predio.geojson)}" fill="none" stroke="#fff" stroke-width="5.5" fill-rule="evenodd"/>`;
+      svg += `<path d="${ruta(predio.geojson)}" fill="none" stroke="#111" stroke-width="2.6" fill-rule="evenodd"/>`;
     }
     lotes.forEach((l) => {
       const r = l.geojson && anilloMayor(l.geojson);
       if (!r) return;
       const [x, y] = v.P(...centroAnillo(r));
-      const t = prefijo + String(l.num_lote).padStart(2, '0');
-      svg += `<g transform="translate(${x.toFixed(1)},${y.toFixed(1)})">
-        <rect x="-17" y="-9" width="34" height="18" rx="4" fill="#fff" fill-opacity=".92" stroke="#2c4527" stroke-width="1.1"/>
-        <text text-anchor="middle" dy="4.3" font-size="11.5" font-weight="700" fill="#2c4527">${t}</text></g>`;
+      svg += `<text x="${txt(x)}" y="${txt(y + 4)}" text-anchor="middle" class="r-lote">${prefijo}${String(l.num_lote).padStart(2, '0')}</text>`;
     });
     return svg;
   }
 
-  // Cuadrícula en Origen Nacional (EPSG:9377) con rótulos en la franja del marco
+  // Cuadrícula en Origen Nacional: cruces, marco ajedrezado y coordenadas
   function cuadricula(v) {
-    if (!window.proj4) return { lineas: '', rotulos: '' };
+    const vacio = { cruces: '', marco: '', rotulos: '' };
+    if (!window.proj4) return vacio;
     let fw, inv;
-    try { const t = window.proj4('EPSG:4326', ON); fw = (p) => t.forward(p); inv = (p) => t.inverse(p); } catch (e) { return { lineas: '', rotulos: '' }; }
+    try { const t = window.proj4('EPSG:4326', ON); fw = (p) => t.forward(p); inv = (p) => t.inverse(p); } catch (e) { return vacio; }
+    const W = MAPA.w, H = MAPA.h;
     const esq = [[0, 0], [W, 0], [0, H], [W, H]].map(([x, y]) => fw(lonlat(v.x0 + x / v.S, v.y0 + y / v.S)));
     const e0 = Math.min(...esq.map((p) => p[0])), e1 = Math.max(...esq.map((p) => p[0]));
     const n0 = Math.min(...esq.map((p) => p[1])), n1 = Math.max(...esq.map((p) => p[1]));
-    const pasos = [25, 50, 100, 200, 250, 500, 1000, 2000, 2500, 5000, 10000, 20000, 25000, 50000];
-    const paso = pasos.find((s) => (e1 - e0) / s <= 6) || 100000;
+    const pasos = [10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 2500, 5000, 10000, 20000, 25000, 50000];
+    const paso = pasos.find((s) => (e1 - e0) / s <= 9) || 100000;
     const aPx = (e, n) => { const [lon, lat] = inv([e, n]); return v.P(lon, lat); };
-    const cruce = (pts, eje, val) => {
-      for (let i = 1; i < pts.length; i++) {
-        const a = pts[i - 1][eje], b = pts[i][eje];
-        if ((a - val) * (b - val) <= 0 && a !== b) { const t = (val - a) / (b - a); return pts[i - 1][1 - eje] + t * (pts[i][1 - eje] - pts[i - 1][1 - eje]); }
-      }
-      return null;
-    };
-    const fmt = (n) => num(n, 0);
-    let lineas = '', rotulos = '';
-    const M = 12;
+    const fmt = (n) => Math.round(n).toLocaleString('en-US');
+    let cruces = '', rotulos = '';
+    const xs = [], ys = [];
     for (let e = Math.ceil(e0 / paso) * paso; e <= e1; e += paso) {
-      const pts = []; for (let i = 0; i <= M; i++) pts.push(aPx(e, n0 - paso + (n1 - n0 + 2 * paso) * i / M));
-      lineas += `<polyline points="${pts.map((p) => p.map((n) => n.toFixed(1)).join(',')).join(' ')}"/>`;
-      const xa = cruce(pts, 1, 0), xb = cruce(pts, 1, H);
-      if (xa != null && xa > 30 && xa < W - 30) rotulos += `<text x="${(MX + xa).toFixed(1)}" y="${MY - 8}" text-anchor="middle">${fmt(e)} E</text>`;
-      if (xb != null && xb > 30 && xb < W - 30) rotulos += `<text x="${(MX + xb).toFixed(1)}" y="${MY + H + 16}" text-anchor="middle">${fmt(e)} E</text>`;
+      const [xa] = aPx(e, n1), [xb] = aPx(e, n0);
+      const xm = (xa + xb) / 2;
+      if (xm < 0 || xm > W) continue;
+      xs.push(xm);
+      if (xm > 30 && xm < W - 30) {
+        rotulos += `<text x="${txt(MAPA.x + xa)}" y="${MAPA.y - 11}" text-anchor="middle">${fmt(e)} E</text>`;
+        rotulos += `<text x="${txt(MAPA.x + xb)}" y="${MAPA.y + H + 19}" text-anchor="middle">${fmt(e)} E</text>`;
+      }
+      for (let n = Math.ceil(n0 / paso) * paso; n <= n1; n += paso) {
+        const [x, y] = aPx(e, n);
+        if (x > 6 && x < W - 6 && y > 6 && y < H - 6) cruces += `M${txt(x - 6)},${txt(y)}h12M${txt(x)},${txt(y - 6)}v12`;
+      }
     }
     for (let n = Math.ceil(n0 / paso) * paso; n <= n1; n += paso) {
-      const pts = []; for (let i = 0; i <= M; i++) pts.push(aPx(e0 - paso + (e1 - e0 + 2 * paso) * i / M, n));
-      lineas += `<polyline points="${pts.map((p) => p.map((q) => q.toFixed(1)).join(',')).join(' ')}"/>`;
-      const ya = cruce(pts, 0, 0), yb = cruce(pts, 0, W);
-      if (ya != null && ya > 30 && ya < H - 30) rotulos += `<text transform="translate(${MX - 9},${(MY + ya).toFixed(1)}) rotate(-90)" text-anchor="middle">${fmt(n)} N</text>`;
-      if (yb != null && yb > 30 && yb < H - 30) rotulos += `<text transform="translate(${MX + W + 9},${(MY + yb).toFixed(1)}) rotate(90)" text-anchor="middle">${fmt(n)} N</text>`;
+      const [, ya] = aPx(e0, n), [, yb] = aPx(e1, n);
+      const ym = (ya + yb) / 2;
+      if (ym < 0 || ym > H) continue;
+      ys.push(ym);
+      if (ym > 40 && ym < H - 40) {
+        rotulos += `<text transform="translate(${MAPA.x - 12},${txt(MAPA.y + ya)}) rotate(-90)" text-anchor="middle">${fmt(n)} N</text>`;
+        rotulos += `<text transform="translate(${MAPA.x + W + 15},${txt(MAPA.y + yb)}) rotate(90)" text-anchor="middle">${fmt(n)} N</text>`;
+      }
     }
-    return { lineas, rotulos };
+    // Marco ajedrezado: tramos negros y blancos que cambian en cada línea de la cuadrícula
+    const B = 5;
+    const tramos = (cortes, largo) => { const c = [0].concat(cortes.filter((x) => x > 0 && x < largo).sort((a, b) => a - b), [largo]); return c.slice(1).map((x, i) => [c[i], x, i % 2]); };
+    let marco = '';
+    tramos(xs, W).forEach(([a, b, k]) => {
+      marco += `<i style="left:${txt(MAPA.x + a)}px;top:${MAPA.y - B}px;width:${txt(b - a)}px;height:${B}px;background:${k ? '#fff' : '#111'}"></i>`;
+      marco += `<i style="left:${txt(MAPA.x + a)}px;top:${MAPA.y + H}px;width:${txt(b - a)}px;height:${B}px;background:${k ? '#fff' : '#111'}"></i>`;
+    });
+    tramos(ys, H).forEach(([a, b, k]) => {
+      marco += `<i style="left:${MAPA.x - B}px;top:${txt(MAPA.y + a)}px;width:${B}px;height:${txt(b - a)}px;background:${k ? '#fff' : '#111'}"></i>`;
+      marco += `<i style="left:${MAPA.x + W}px;top:${txt(MAPA.y + a)}px;width:${B}px;height:${txt(b - a)}px;background:${k ? '#fff' : '#111'}"></i>`;
+    });
+    marco += `<i style="left:${MAPA.x - B}px;top:${MAPA.y - B}px;width:${W + 2 * B}px;height:${H + 2 * B}px;border:.8px solid #111"></i>`;
+    return { cruces: cruces ? `<path d="${cruces}" stroke="#6f6f6f" stroke-width=".9" fill="none"/>` : '', marco, rotulos };
   }
 
-  // ---------------- Mapas de ubicación (departamento y municipio) ----------------
-  function mini(geoms, caja, w, h, pinta) {
-    // Proyección sencilla (lon·cos(lat), lat) ajustada al recuadro con margen
+  // ---------------- Mapas de localización ----------------
+  function proyMini(caja, w, h, pad) {
     const [a, b, c, d] = caja;
     const k = Math.cos(((b + d) / 2) * Math.PI / 180);
     const ancho = Math.max((c - a) * k, 1e-9), alto = Math.max(d - b, 1e-9);
-    const s = Math.min((w - 16) / ancho, (h - 16) / alto);
+    const s = Math.min((w - 2 * pad) / ancho, (h - 2 * pad) / alto);
     const ox = (w - ancho * s) / 2, oy = (h - alto * s) / 2;
-    const P = (lon, lat) => [ox + (lon - a) * k * s, oy + (d - lat) * s];
-    const ruta = (g) => anillos(g).map((p) => p.map((r) => {
+    return (lon, lat) => [ox + (lon - a) * k * s, oy + (d - lat) * s];
+  }
+  function rutaMini(P) {
+    return (g) => anillos(g).map((p) => p.map((r) => {
       let out = '', ux = null, uy = null;
       r.forEach(([lon, lat], i) => {
         const [x, y] = P(lon, lat);
-        if (i && Math.abs(x - ux) < 0.7 && Math.abs(y - uy) < 0.7 && i < r.length - 1) return;
-        out += (out ? 'L' : 'M') + x.toFixed(1) + ',' + y.toFixed(1); ux = x; uy = y;
+        if (i && Math.abs(x - ux) < 0.6 && Math.abs(y - uy) < 0.6 && i < r.length - 1) return;
+        out += (out ? 'L' : 'M') + txt(x) + ',' + txt(y); ux = x; uy = y;
       });
       return out + 'Z';
     }).join('')).join('');
-    return pinta(ruta, P);
   }
-  function cajaDe(geoms) {
-    let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity;
-    geoms.forEach((g) => coords(g).forEach(([x, y]) => { a = Math.min(a, x); c = Math.max(c, x); b = Math.min(b, y); d = Math.max(d, y); }));
-    return [a, b, c, d];
-  }
+  const halo = (x, y, t, cls) => `<text x="${txt(x)}" y="${txt(y)}" text-anchor="middle" class="${cls}">${esc(t)}</text>`;
 
-  function ubicacion(ctx, wIn, hIn) {
-    const { municipios, veredas, codMpio, punto, nomDpto, nomMpio, nomVereda } = ctx;
-    if (!municipios) return '<p class="sin-capa">No se pudo cargar la cartografía de referencia.</p>';
-    const mpios = municipios.features.filter((f) => f.geometry);
-    const sel = mpios.find((f) => String(f.properties.cod_mpio) === String(codMpio));
-    const dpto = mini(mpios.map((f) => f.geometry), cajaDe(mpios.map((f) => f.geometry)), wIn, hIn, (ruta, P) => {
-      let s = mpios.map((f) => `<path d="${ruta(f.geometry)}" fill="${f === sel ? '#E1CC11' : '#f3f0e4'}" stroke="${f === sel ? '#2c4527' : '#9c9886'}" stroke-width="${f === sel ? 1.3 : 0.6}" fill-rule="evenodd"/>`).join('');
-      if (sel) s += mpios.filter((f) => f === sel).map((f) => `<path d="${ruta(f.geometry)}" fill="none" stroke="#2c4527" stroke-width="1.3"/>`).join('');
-      if (punto) { const [x, y] = P(...punto); s += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3.2" fill="#c62828" stroke="#fff" stroke-width="1.2"/>`; }
-      return s;
-    });
-    let mpio = '<p class="sin-capa">Municipio sin cartografía de referencia.</p>';
-    if (sel) {
-      const ver = (veredas ? veredas.features : []).filter((f) => f.geometry && String(f.properties.cod_mpio) === String(codMpio));
-      const verSel = punto ? ver.find((f) => enGeom(punto, f.geometry)) : null;
-      mpio = mini([sel.geometry], cajaDe([sel.geometry]), wIn, hIn, (ruta, P) => {
-        let s = `<path d="${ruta(sel.geometry)}" fill="#f3f0e4" stroke="none" fill-rule="evenodd"/>`;
-        s += ver.map((f) => `<path d="${ruta(f.geometry)}" fill="${f === verSel ? '#bfdca2' : 'none'}" stroke="#b9b4a0" stroke-width=".5" fill-rule="evenodd"/>`).join('');
-        if (verSel) s += `<path d="${ruta(verSel.geometry)}" fill="none" stroke="#456A3E" stroke-width="1.1" fill-rule="evenodd"/>`;
-        s += `<path d="${ruta(sel.geometry)}" fill="none" stroke="#2c4527" stroke-width="1.3" fill-rule="evenodd"/>`;
-        if (punto) {
-          const [x, y] = P(...punto);
-          s += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="9" fill="none" stroke="#c62828" stroke-width="1.6"/>
-            <circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3.6" fill="#c62828" stroke="#fff" stroke-width="1.2"/>`;
-        }
-        return s;
-      });
+  function insetDpto(ref, w, h) {
+    const mpios = ref.mpios;
+    const P = proyMini(cajaDe(mpios.map((f) => f.geometry)), w, h, 8), ruta = rutaMini(P);
+    let s = mpios.map((f) => `<path d="${ruta(f.geometry)}" fill="${f === ref.mpioSel ? '#d9512c' : '#f2f0ea'}" stroke="${f === ref.mpioSel ? '#7a2a12' : '#a8a495'}" stroke-width="${f === ref.mpioSel ? 1 : 0.6}" fill-rule="evenodd"/>`).join('');
+    if (ref.mpioSel) {
+      const pr = ref.mpioSel.properties || {};
+      const c = pr.lx != null ? [pr.lx, pr.ly] : centroAnillo(anilloMayor(ref.mpioSel.geometry));
+      const [x, y] = P(...c);
+      s += halo(x, y - 9, pr.nombre || '', 'r-mini');
     }
-    const svg = (body) => `<svg width="${wIn}" height="${hIn}" viewBox="0 0 ${wIn} ${hIn}">${body}</svg>`;
-    return `<div class="ub-t">1. Departamento del ${esc(nomDpto)}</div>
-      <div class="ub-m">${dpto.startsWith('<p class') ? dpto : svg(dpto)}</div>
-      <div class="ub-n"><i class="cuad" style="background:#E1CC11"></i>Municipio de ${esc(nomMpio)}</div>
-      <div class="ub-t">2. Municipio de ${esc(nomMpio)}</div>
-      <div class="ub-m">${mpio.startsWith('<p class') ? mpio : svg(mpio)}</div>
-      <div class="ub-n"><i class="punto"></i>Predio${nomVereda ? ` · <i class="cuad" style="background:#bfdca2"></i>${/^vereda/i.test(nomVereda) ? '' : 'Vereda '}${esc(nomVereda)}` : ''}</div>`;
+    return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${s}</svg>`;
   }
 
-  // ---------------- Una hoja de mapa ----------------
-  function hoja(cfg) {
-    const { v, puestos, titulo, sub, predio: p, lotes, elementos, colorDe, colorEl, prefijo, ubic, logo, tecnico, nomDpto } = cfg;
-    const pos = {}; puestos.forEach((q) => { pos[q.id] = q; });
-    const caja = (id, cont, clase) => { const q = pos[id]; return q ? `<div class="caja ${clase || ''}" style="left:${q.x}px;top:${q.y}px;width:${q.w}px;height:${q.h}px">${cont}</div>` : ''; };
-    const hoy = new Date().toLocaleDateString('es-CO', { day: '2-digit', month: 'long', year: 'numeric' });
+  function insetMpio(ref, w, h, cajaPredio) {
+    if (!ref.mpioSel) return '<p class="sin-capa">Municipio sin cartografía de referencia.</p>';
+    const [a, b, c, d] = cajaDe([ref.mpioSel.geometry]);
+    const mx = (c - a) * 0.14, my = (d - b) * 0.14;
+    const P = proyMini([a - mx, b - my, c + mx, d + my], w, h, 0), ruta = rutaMini(P);
+    let s = `<defs>${RAYADO('rayP')}</defs><rect width="${w}" height="${h}" fill="#fff"/>`;
+    ref.mpios.forEach((f) => { if (f !== ref.mpioSel) s += `<path d="${ruta(f.geometry)}" fill="url(#rayP)" stroke="#6f6b5f" stroke-width=".9" fill-rule="evenodd"/>`; });
+    s += `<path d="${ruta(ref.mpioSel.geometry)}" fill="#fff" stroke="none" fill-rule="evenodd"/>`;
+    (ref.veredasMpio || []).forEach((f) => {
+      s += `<path d="${ruta(f.geometry)}" fill="${f === ref.verSel ? '#dfe9cf' : 'none'}" stroke="#c9c4b5" stroke-width=".5" fill-rule="evenodd"/>`;
+    });
+    s += `<path d="${ruta(ref.mpioSel.geometry)}" fill="none" stroke="#111" stroke-width="1.8" fill-rule="evenodd"/>`;
+    // Vecinos con su nombre, como en el atlas
+    ref.mpios.forEach((f) => {
+      if (f === ref.mpioSel) return;
+      const pr = f.properties || {};
+      if (pr.lx == null) return;
+      let [x, y] = P(pr.lx, pr.ly);
+      if (x < -60 || x > w + 60 || y < -20 || y > h + 20) return;
+      x = Math.max(34, Math.min(w - 34, x)); y = Math.max(12, Math.min(h - 6, y));
+      s += halo(x, y, String(pr.nombre || '').toUpperCase(), 'r-vecino');
+    });
+    // Extensión de la plancha y punto del predio
+    const [x0, y0] = P(cajaPredio[0], cajaPredio[3]), [x1, y1] = P(cajaPredio[2], cajaPredio[1]);
+    if (x1 - x0 > 6) s += `<rect x="${txt(x0)}" y="${txt(y0)}" width="${txt(x1 - x0)}" height="${txt(y1 - y0)}" fill="none" stroke="#111" stroke-width="1"/>`;
+    if (ref.punto) {
+      const [x, y] = P(...ref.punto);
+      s += `<circle cx="${txt(x)}" cy="${txt(y)}" r="3.6" fill="#c62828" stroke="#fff" stroke-width="1.1"/>`;
+    }
+    return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${s}</svg>`;
+  }
+
+  // ---------------- Una plancha ----------------
+  function plancha(cfg) {
+    const { v, ref, titulo, sub, predio: p, lotes, elementos, colorDe, colorEl, prefijo, logos, tecnico, nomDpto, cajaPredio } = cfg;
     const area = (l) => Number(l.area_sig_ha != null ? l.area_sig_ha : (l.area_declarada_ha || 0)) || 0;
+    const mes = new Date().toLocaleDateString('es-CO', { month: 'long', year: 'numeric' });
+    const ctx = contexto(v, ref), grid = cuadricula(v);
 
-    // Rótulo
-    const rotulo = `<img class="logo" src="${esc(logo)}" alt="Corporación Biocomercio Sostenible">
-      <div class="r-tit">${esc(titulo)}</div>
-      <div class="r-sub">${esc(sub)}</div>
-      <table class="r-dat">
-        <tr><th>Predio</th><td>${esc(p.nombre || '—')}</td></tr>
-        <tr><th>Código</th><td>${esc(p.cod_predio || '—')}${p.cod_humboldt ? ' · Humboldt ' + esc(p.cod_humboldt) : ''}</td></tr>
-        <tr><th>Ubicación</th><td>${esc(nomDpto)} · ${esc(p.municipio || '—')} · ${esc(p.vereda || '—')}</td></tr>
-        <tr><th>Área SIG</th><td>${num(p.area_sig_ha, 2)} ha</td></tr>
-      </table>
-      <div class="r-pie">Planificación Predial Sostenible · ZAP II<br>
-        MAGNA-SIRGAS 2018 / Origen Nacional (EPSG:9377)<br>
-        Imagen: Esri World Imagery · ${tecnico ? 'Elaboró: ' + esc(tecnico) + ' · ' : ''}${esc(hoy)}</div>`;
-
-    // Leyenda: usos con hectáreas y elementos
+    // Convenciones
     const usos = {};
     lotes.forEach((l) => { if (!l.geojson) return; const k = l.cultivo || 'Sin uso definido'; (usos[k] = usos[k] || { col: colorDe(l), ha: 0 }).ha += area(l); });
     const els = {};
     elementos.forEach((e) => { if (e.geojson && !els[e.tipo]) els[e.tipo] = [colorEl(e), e.geometria, e.grupo]; });
-    const items = [`<span class="ley"><i class="lim"></i>Límite del predio</span>`]
-      .concat(Object.entries(usos).sort((a, b) => b[1].ha - a[1].ha).map(([u, x]) => `<span class="ley"><i style="background:${x.col}"></i>${esc(u)} <em>${num(x.ha, 2)} ha</em></span>`))
-      .concat(Object.entries(els).map(([t, [col, g, gr]]) => `<span class="ley"><i class="${g}${gr === 'Vial' ? ' vial' : ''}" style="${g === 'linea' ? (gr === 'Vial' ? 'border-top-color:' + col : 'background:' + col) : 'background:' + col}"></i>${esc(t)}</span>`));
-    const leyenda = `<div class="c-tit">Convenciones</div><div class="ley-lista">${items.join('')}</div>
-      <div class="ley-nota"><b>${prefijo}01</b> número de lote</div>`;
+    const item = (simb, t) => `<div class="cv">${simb}<span>${t}</span></div>`;
+    const caja = (estilo) => `<i class="s-caja" style="${estilo}"></i>`;
+    const items = [item(caja('border:2.4px solid #111;background:#fff'), 'Predio (límite)')]
+      .concat(Object.entries(usos).sort((a, b) => b[1].ha - a[1].ha).map(([u, x]) => item(caja(`background:${x.col};opacity:.85`), `${esc(u)} <em>${num(x.ha, 2)} ha</em>`)))
+      .concat(Object.entries(els).map(([t, [col, g, gr]]) => item(g === 'punto' ? `<i class="s-punto" style="background:${col}"></i>`
+        : g === 'area' ? caja(`background:${col};opacity:.45;border:1px dashed ${col}`)
+          : `<i class="s-linea" style="${gr === 'Vial' ? 'border-top:3px dashed ' + col : 'border-top:3px solid ' + col}"></i>`, esc(t))))
+      .concat(ref.verSel ? [item(caja('border:1px solid #7d796c;background:#fff'), 'Vereda del predio')] : [])
+      .concat((ref.veredasVista || []).length > (ref.verSel ? 1 : 0) ? [item(`<i class="s-caja rayado"></i>`, 'Vereda vecina')] : [])
+      .concat((ref.riosVista || []).length ? [item('<i class="s-linea" style="border-top:2px solid #5b9bd5"></i>', 'Ríos y quebradas')] : [])
+      .concat((ref.viasVista || []).length ? [item('<i class="s-linea" style="border-top:2px solid #8d8577"></i>', 'Vías')] : [])
+      .concat([item(`<i class="s-lote">${prefijo}01</i>`, 'Número de lote')]);
 
-    // Norte y escala
-    const latC = lonlat(v.x0 + W / (2 * v.S), v.y0 + H / (2 * v.S))[1];
+    // Escala (barra de 4 tramos, como en el atlas)
+    const latC = lonlat(v.x0 + MAPA.w / (2 * v.S), v.y0 + MAPA.h / (2 * v.S))[1];
     const mPorPx = 40075016.686 * Math.cos(latC * Math.PI / 180) / (256 * v.S);
-    const opc = [5, 10, 20, 25, 50, 100, 150, 200, 250, 500, 1000, 2000, 2500, 5000, 10000, 20000, 25000, 50000, 100000];
-    let largo = opc[0]; opc.forEach((o) => { if (o / mPorPx <= 120) largo = o; });
-    const px = largo / mPorPx;
-    const etq = (m) => m >= 1000 ? num(m / 1000, 2) + ' km' : num(m, 0) + ' m';
+    const opc = [20, 40, 50, 100, 200, 250, 400, 500, 1000, 2000, 2500, 4000, 5000, 10000, 20000, 40000];
+    let largo = opc[0]; opc.forEach((o) => { if (o / mPorPx <= 150) largo = o; });
+    const px = largo / mPorPx, km = largo >= 1000;
+    const etq = (m) => km ? num(m / 1000, 2) : num(m, 0);
+    let barra = '';
+    for (let i = 0; i < 4; i++) {
+      barra += `<rect x="${txt(i * px / 4)}" y="12" width="${txt(px / 4)}" height="5" fill="${i % 2 ? '#fff' : '#111'}" stroke="#111" stroke-width=".7"/>`;
+      barra += `<text x="${txt(i * px / 4)}" y="8" text-anchor="middle">${etq(i * largo / 4)}</text>`;
+    }
+    barra += `<text x="${txt(px)}" y="8" text-anchor="middle">${etq(largo)}</text><text x="${txt(px + 8)}" y="8">${km ? 'km' : 'm'}</text>`;
     const den = mPorPx / (MM_POR_PX / 1000);
-    const redondo = [100, 200, 250, 500, 1000, 2000, 2500, 5000].reduce((r, s) => (den >= s * 4 ? s : r), 100);
-    const escNum = Math.round(den / redondo) * redondo;
-    const nesc = `<svg width="56" height="62" viewBox="-28 -32 56 62" class="norte">
-        <path d="M0,-26 L10,10 L0,4 L-10,10 Z" fill="#2c4527"/><path d="M0,-26 L0,4 L-10,10 Z" fill="#6b8f45"/>
-        <text y="26" text-anchor="middle" font-size="13" font-weight="700" fill="#2c4527">N</text></svg>
-      <div class="esc"><svg width="${Math.ceil(px + 22)}" height="30">
-        <g transform="translate(6,8)">
-          <rect x="0" y="6" width="${(px / 2).toFixed(1)}" height="6" fill="#2c4527"/>
-          <rect x="${(px / 2).toFixed(1)}" y="6" width="${(px / 2).toFixed(1)}" height="6" fill="#fff" stroke="#2c4527" stroke-width=".8"/>
-          <rect x="0" y="6" width="${px.toFixed(1)}" height="6" fill="none" stroke="#2c4527" stroke-width=".8"/>
-          <text x="0" y="2" font-size="10" fill="#2c4527" text-anchor="middle">0</text>
-          <text x="${(px / 2).toFixed(1)}" y="2" font-size="10" fill="#2c4527" text-anchor="middle">${etq(largo / 2)}</text>
-          <text x="${px.toFixed(1)}" y="2" font-size="10" fill="#2c4527" text-anchor="middle">${etq(largo)}</text>
-        </g></svg>
-        <div class="esc-num">Escala 1:${num(escNum, 0)} <small>(impreso en A4)</small></div></div>`;
+    const escNum = Math.round(den / 100) * 100 || Math.round(den);
 
-    const grid = cuadricula(v);
     return `<div class="pagina">
-      <svg class="marco" width="${PW}" height="${PH}" viewBox="0 0 ${PW} ${PH}">
-        <rect x="${MARGEN}" y="${MARGEN}" width="${PW - 2 * MARGEN}" height="${PH - 2 * MARGEN}" fill="none" stroke="#2c4527" stroke-width="1.6"/>
-        <rect x="${MX}" y="${MY}" width="${W}" height="${H}" fill="none" stroke="#2c4527" stroke-width="1"/>
-        <g class="coord">${grid.rotulos}</g>
-      </svg>
-      <div class="mapa" style="left:${MX}px;top:${MY}px;width:${W}px;height:${H}px">
-        <div class="teselas">${teselas(v)}</div>
-        <svg class="capa" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
-          <g fill="none" stroke="#fff" stroke-opacity=".5" stroke-width=".8">${grid.lineas}</g>
+      <div class="cab">
+        <div class="cab-t">${esc(titulo)} – ${esc(String(p.nombre || p.cod_predio || '').toUpperCase())}</div>
+        <div class="cab-s">${esc(sub)}</div></div>
+      <div class="ajedrez">${grid.marco}</div>
+      <svg class="marco" width="${PW}" height="${PH}" viewBox="0 0 ${PW} ${PH}"><g class="coord">${grid.rotulos}</g></svg>
+      <div class="mapa" style="left:${MAPA.x}px;top:${MAPA.y}px;width:${MAPA.w}px;height:${MAPA.h}px">
+        <svg width="${MAPA.w}" height="${MAPA.h}" viewBox="0 0 ${MAPA.w} ${MAPA.h}">
+          <defs>${RAYADO('rayM')}</defs>
+          <rect width="${MAPA.w}" height="${MAPA.h}" fill="#fff"/>
+          ${ctx.fondo}${grid.cruces}${ctx.bordes}${ctx.lineas}${ctx.rotulos}
           ${formas(v, p, lotes, elementos, colorDe, colorEl, prefijo)}
         </svg>
-        ${caja('rotulo', rotulo, 'rotulo')}
-        ${caja('ubic', ubic, 'ubic')}
-        ${caja('leyenda', leyenda, 'leyenda')}
-        ${caja('nesc', nesc, 'nesc')}
+      </div>
+      <div class="col" style="left:${COL.x}px;width:${COL.w}px">
+        <div class="pan-t">Localización en el ${esc(nomDpto)}</div>
+        <div class="pan-m">${ref.mpios.length ? insetDpto(ref, COL.w - 2, 128) : '<p class="sin-capa">Sin cartografía de referencia.</p>'}</div>
+        <div class="pan-t">Municipio de ${esc(p.municipio || '—')}</div>
+        <div class="pan-m">${insetMpio(ref, COL.w - 2, 128, cajaPredio)}</div>
+        <div class="pan-t">Convenciones</div>
+        <div class="cvs">${items.join('')}</div>
+        <div class="ne">
+          <div class="norte"><svg width="40" height="58" viewBox="-20 -30 40 58">
+            <defs><pattern id="rayN" patternUnits="userSpaceOnUse" width="3" height="3" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="3" stroke="#111" stroke-width="1"/></pattern></defs>
+            <path d="M0,-26 L0,10 L-12,22 Z" fill="url(#rayN)" stroke="#111" stroke-width="1.6" stroke-linejoin="round"/>
+            <path d="M0,-26 L12,22 L0,10 Z" fill="#fff" stroke="#111" stroke-width="1.6" stroke-linejoin="round"/></svg></div>
+          <div class="esc"><svg width="${Math.ceil(px + 26)}" height="20" class="barra"><g transform="translate(6,0)">${barra}</g></svg>
+            <b>Escala 1:${num(escNum, 0)}</b>
+            <small>Impresión en A4 horizontal (297 × 210 mm)<br>MAGNA-SIRGAS / Origen Nacional (EPSG:9377)</small></div>
+        </div>
+        <div class="fuentes">Fuentes: predio, lotes y elementos – Sigpredial (CBS), levantados en campo con la familia; veredas, municipios, ríos y vías – capas base Sigpredial.<br>
+          ${tecnico ? 'Elaboró: ' + esc(tecnico) + '<br>' : ''}Corporación Biocomercio Sostenible · ${esc(mes)}</div>
+      </div>
+      <div class="pie">
+        <img class="l-inst" src="${esc(logos.inst)}" alt="Ministerio de Ambiente · Instituto Humboldt · Fondo Colombia Sostenible">
+        <div class="l-col"><div>En colaboración con</div><img src="${esc(logos.cbs)}" alt="Corporación Biocomercio Sostenible"></div>
       </div>
     </div>`;
   }
@@ -417,55 +396,56 @@
   const ESTILO = `
   @page { size: A4 landscape; margin: 0; }
   * { box-sizing: border-box; }
-  body { margin: 0; background: #e9e5da; font-family: "Source Sans 3", "Segoe UI", Arial, sans-serif; color: #1d2a1d; }
-  .barra { position: sticky; top: 0; z-index: 9; display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; align-items: center; padding: 10px; background: #2c4527; }
-  .barra button { font: inherit; font-weight: 700; padding: 7px 14px; border-radius: 6px; border: 0; cursor: pointer; background: #fff; color: #2c4527; }
-  .barra button.pri { background: #E1CC11; color: #2a1d00; }
-  .barra button:disabled { opacity: .6; cursor: wait; }
-  .barra .estado { color: #fff; font-size: 13px; }
-  .pagina { position: relative; width: ${PW}px; height: ${PH}px; margin: 14px auto; background: #fff; box-shadow: 0 2px 14px rgba(0,0,0,.18); overflow: hidden; }
-  .marco { position: absolute; left: 0; top: 0; }
-  .coord text { font-size: 9.5px; fill: #2c4527; }
-  .mapa { position: absolute; overflow: hidden; background: #d9dfd2; }
-  .mapa .teselas img { position: absolute; display: block; }
-  .mapa svg.capa { position: absolute; left: 0; top: 0; }
-  .caja { position: absolute; background: rgba(255,255,255,.94); border: 1px solid #2c4527; border-radius: 4px; padding: 9px 11px; box-shadow: 0 1px 6px rgba(0,0,0,.25); overflow: hidden; }
-  .rotulo .logo { display: block; height: 62px; margin: 0 auto 6px; }
-  .r-tit { font-size: 17px; font-weight: 800; color: #2c4527; letter-spacing: .03em; text-align: center; line-height: 1.15; }
-  .r-sub { font-size: 11.5px; color: #5b665a; text-align: center; margin: 2px 0 7px; }
-  .r-dat { width: 100%; border-collapse: collapse; font-size: 11px; }
-  .r-dat th { text-align: left; color: #5b665a; font-weight: 600; padding: 2px 6px 2px 0; width: 64px; vertical-align: top; }
-  .r-dat td { padding: 2px 0; border-bottom: 1px dotted #d8d2c2; font-weight: 600; }
-  .r-pie { margin-top: 7px; font-size: 9.2px; color: #5b665a; line-height: 1.35; text-align: center; }
-  .ubic { padding: 7px 9px; }
-  .ub-t { font-size: 11px; font-weight: 800; color: #2c4527; text-transform: uppercase; letter-spacing: .04em; }
-  .ub-m { margin: 3px 0 2px; border: 1px solid #d8d2c2; background: #fbfaf6; }
-  .ub-m svg { display: block; }
-  .ub-n { font-size: 9.5px; color: #5b665a; margin-bottom: 7px; }
-  .ub-n i, .ley i { display: inline-block; vertical-align: -1px; margin-right: 4px; }
-  .ub-n i.cuad { width: 10px; height: 8px; border: 1px solid #2c4527; }
-  .ub-n i.punto { width: 8px; height: 8px; border-radius: 50%; background: #c62828; border: 1px solid #fff; box-shadow: 0 0 0 1px #c62828; }
-  .sin-capa { font-size: 11px; color: #5b665a; padding: 20px 6px; text-align: center; }
-  .c-tit { font-size: 11px; font-weight: 800; color: #2c4527; text-transform: uppercase; letter-spacing: .04em; margin-bottom: 5px; }
-  .ley-lista { display: grid; grid-template-columns: 1fr; gap: 3px 12px; font-size: 10.5px; }
-  .leyenda.dos .ley-lista { grid-template-columns: 1fr 1fr; }
-  .ley { display: block; line-height: 1.25; }
-  .ley em { font-style: normal; color: #5b665a; }
-  .ley i { width: 15px; height: 10px; border: 1px solid rgba(0,0,0,.3); }
-  .ley i.lim { background: transparent; border: 3px solid #E1CC11; box-shadow: 0 0 0 1px rgba(0,0,0,.35); height: 11px; }
-  .ley i.linea { height: 4px; border: 0; vertical-align: 2px; }
-  .ley i.linea.vial { height: 0; border-top: 3px dashed; background: none !important; }
-  .ley i.area { opacity: .65; border: 1px dashed #555; }
-  .ley i.punto { width: 10px; height: 10px; border-radius: 50%; }
-  .ley-nota { font-size: 9.5px; color: #5b665a; margin-top: 5px; }
-  .ley-nota b { border: 1px solid #2c4527; border-radius: 3px; padding: 0 3px; color: #2c4527; }
-  .nesc { display: flex; align-items: center; gap: 8px; padding: 6px 10px; }
-  .esc-num { font-size: 10.5px; font-weight: 700; color: #2c4527; }
-  .esc-num small { font-weight: 400; color: #5b665a; }
-  .aviso-p { text-align: center; padding: 30px; color: #5b665a; font-size: 15px; }
+  body { margin: 0; background: #e9e5da; font-family: Arial, "Helvetica Neue", Helvetica, sans-serif; color: #1d2a1d; }
+  .barra-acc { position: sticky; top: 0; z-index: 9; display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; align-items: center; padding: 10px; background: ${VERDE}; }
+  .barra-acc button { font: inherit; font-weight: 700; padding: 7px 14px; border-radius: 6px; border: 0; cursor: pointer; background: #fff; color: ${VERDE}; }
+  .barra-acc button.pri { background: ${ORO}; color: #2a1d00; }
+  .barra-acc button:disabled { opacity: .6; cursor: wait; }
+  .barra-acc .estado { color: #fff; font-size: 13px; }
+  .pagina { position: relative; width: ${PW}px; height: ${PH}px; margin: 14px auto; background: #fff; box-shadow: 0 2px 14px rgba(0,0,0,.18); overflow: hidden;
+    border: 2px solid ${VERDE}; }
+  .cab { position: absolute; left: 0; top: 0; width: 100%; height: 70px; background: ${VERDE}; border-bottom: 5px solid ${ORO}; padding: 12px 22px 0; color: #fff; }
+  .cab-t { font-size: 23px; font-weight: 700; letter-spacing: .01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cab-s { font-size: 11.5px; color: #dfe8d8; margin-top: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .marco { position: absolute; left: -2px; top: -2px; }
+  .ajedrez i { position: absolute; display: block; margin: -2px 0 0 -2px; }
+  .coord text { font-size: 8.2px; fill: #333; }
+  .mapa { position: absolute; overflow: hidden; background: #fff; }
+  .mapa svg { display: block; }
+  .r-vereda { font-size: 10px; font-weight: 700; fill: #6f6b5f; letter-spacing: .06em; paint-order: stroke; stroke: #fff; stroke-width: 3px; }
+  .r-lote { font-size: 11px; font-weight: 700; fill: #111; paint-order: stroke; stroke: #fff; stroke-width: 3px; }
+  .col { position: absolute; top: 96px; }
+  .pan-t { background: ${VERDE}; color: #fff; font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .03em;
+    padding: 5px 8px 4px; border-bottom: 2.5px solid ${ORO}; }
+  .pan-m { border: 1px solid #555; margin: 4px 0 9px; background: #fff; }
+  .pan-m svg { display: block; }
+  .r-mini { font-size: 8.5px; fill: #222; paint-order: stroke; stroke: #fff; stroke-width: 2.5px; }
+  .r-vecino { font-size: 8.5px; font-weight: 700; fill: #555; paint-order: stroke; stroke: #fff; stroke-width: 2.5px; }
+  .sin-capa { font-size: 11px; color: #5b665a; padding: 34px 6px; text-align: center; margin: 0; }
+  .cvs { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 8px; margin: 7px 0 6px; font-size: 9px; line-height: 1.15; }
+  .cv { display: flex; align-items: center; gap: 5px; min-width: 0; }
+  .cv span { min-width: 0; }
+  .cv em { font-style: normal; color: #666; }
+  .s-caja { flex: none; display: inline-block; width: 18px; height: 11px; }
+  .s-caja.rayado { border: 1px solid #7d796c; background: repeating-linear-gradient(45deg, #fff 0 2.5px, #9e9a8c 2.5px 3.5px); }
+  .s-linea { flex: none; display: inline-block; width: 18px; height: 0; }
+  .s-punto { flex: none; display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin: 0 4.5px; box-shadow: 0 0 0 1px #fff, 0 0 0 1.6px #999; }
+  .s-lote { flex: none; font-style: normal; font-weight: 700; font-size: 8.5px; width: 18px; text-align: center; }
+  .ne { display: flex; gap: 8px; align-items: center; margin-top: 4px; }
+  .norte { border: 1px solid #555; padding: 3px 6px; }
+  .esc { font-size: 9px; }
+  .esc b { display: block; font-size: 10.5px; margin: 3px 0 2px; }
+  .esc small { display: block; font-size: 7.6px; color: #444; line-height: 1.3; }
+  .barra text { font-size: 8px; fill: #111; }
+  .fuentes { font-size: 7.4px; color: #444; line-height: 1.35; margin-top: 7px; }
+  .pie { position: absolute; left: 22px; right: 22px; bottom: 6px; height: 74px; border-top: 2px solid ${ORO}; display: flex; align-items: center; justify-content: space-between; }
+  .l-inst { height: 56px; }
+  .l-col { display: flex; align-items: center; gap: 12px; color: #3e6b2f; font-size: 15px; }
+  .l-col img { height: 50px; }
+  .aviso-p { text-align: center; padding: 120px 30px; color: #5b665a; font-size: 15px; }
   @media print {
     body { background: #fff; }
-    .barra { display: none; }
+    .barra-acc { display: none; }
     .pagina { margin: 0; box-shadow: none; break-after: page; }
     .pagina:last-child { break-after: auto; }
     * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
@@ -483,26 +463,19 @@
     if (!window.html2canvas) await cargar('https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js');
     if (!window.jspdf) await cargar('https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js');
   }
-  async function lienzo(pag) {
-    var tes = function (el) { return el.tagName === 'IMG' && el.closest && el.closest('.teselas'); };
-    var op = function (fondo) { return { scale: 2.2, useCORS: true, imageTimeout: 10000, backgroundColor: '#ffffff',
-      ignoreElements: function (el) { return tes(el) && (!fondo || !(el.complete && el.naturalWidth > 0)); } }; };
-    try { var c = await html2canvas(pag, op(true)); c.toDataURL('image/jpeg'); return [c, false]; }
-    catch (e) { return [await html2canvas(pag, op(false)), true]; }
-  }
+  function lienzo(pag) { return html2canvas(pag, { scale: 2.5, backgroundColor: '#ffffff' }); }
   function estado(t) { document.getElementById('estado').textContent = t || ''; }
   async function descargarPDF(b) {
     var txt = b.textContent; b.disabled = true; b.textContent = 'Generando PDF…'; estado('');
     try {
       await herramientas();
-      var pags = document.querySelectorAll('.pagina'), pdf = new window.jspdf.jsPDF({ unit: 'mm', format: 'a4', orientation: 'landscape' }), sin = false;
+      var pags = document.querySelectorAll('.pagina'), pdf = new window.jspdf.jsPDF({ unit: 'mm', format: 'a4', orientation: 'landscape' });
       for (var i = 0; i < pags.length; i++) {
-        var r = await lienzo(pags[i]); sin = sin || r[1];
+        var c = await lienzo(pags[i]);
         if (i) pdf.addPage();
-        pdf.addImage(r[0].toDataURL('image/jpeg', 0.92), 'JPEG', 0, 0, 297, 210);
+        pdf.addImage(c.toDataURL('image/jpeg', 0.93), 'JPEG', 0, 0, 297, 210);
       }
       pdf.save(document.body.dataset.archivo + '.pdf');
-      estado(sin ? 'La imagen satelital no se pudo incluir: el mapa va sin fondo.' : '');
     } catch (e) { alert('No se pudo generar el PDF: ' + (e && e.message ? e.message : e)); }
     b.disabled = false; b.textContent = txt;
   }
@@ -510,9 +483,8 @@
     var txt = b.textContent; b.disabled = true; b.textContent = 'Generando imagen…'; estado('');
     try {
       await herramientas();
-      var pag = document.querySelectorAll('.pagina')[n], r = await lienzo(pag);
-      var a = document.createElement('a'); a.download = pag.dataset.archivo + '.png'; a.href = r[0].toDataURL('image/png'); a.click();
-      estado(r[1] ? 'La imagen satelital no se pudo incluir: el mapa va sin fondo.' : '');
+      var pag = document.querySelectorAll('.pagina')[n], c = await lienzo(pag);
+      var a = document.createElement('a'); a.download = pag.dataset.archivo + '.png'; a.href = c.toDataURL('image/png'); a.click();
     } catch (e) { alert('No se pudo generar la imagen: ' + (e && e.message ? e.message : e)); }
     b.disabled = false; b.textContent = txt;
   }`;
@@ -523,66 +495,53 @@
     const cod = String(p.cod_mpio || '').slice(0, 2);
     const [nomDpto, carpeta] = DPTO[cod] || ['—', null];
     const base = d.base || '';
-    const [municipios, veredas, logo] = await Promise.all([
-      carpeta ? capa(base + 'capas/' + carpeta + '/municipios.geojson').catch(() => null) : null,
-      carpeta ? capa(base + 'capas/' + carpeta + '/veredas.geojson').catch(() => null) : null,
-      aDataURL(base + 'img/logo-cbs-horizontal.png')]);
+    const ruta = (n) => base + 'capas/' + carpeta + '/' + n + '.geojson';
+    const [municipios, veredas, rios, vias, cbs, inst] = await Promise.all([
+      carpeta ? capa(ruta('municipios')).catch(() => null) : null,
+      carpeta ? capa(ruta('veredas')).catch(() => null) : null,
+      carpeta ? capa(ruta('rios')).catch(() => null) : null,
+      carpeta ? capa(ruta('vias')).catch(() => null) : null,
+      aDataURL(base + 'img/logo-cbs-horizontal.png'), aDataURL(base + 'img/logos-instituciones.jpg')]);
 
     const conGeom = (x) => (x || []).filter((e) => e.geojson);
     const lotes = conGeom(d.lotes), lotesP = conGeom(d.lotesProp);
     const elementos = conGeom(d.elementos), elementosP = conGeom(d.elementosProp);
-    const pags = [];
-    if (d.cual !== 'futuro') pags.push({ id: 'actual', titulo: 'MAPA DE LA FINCA HOY', sub: 'Usos actuales del suelo', lotes, elementos, prefijo: 'L' });
-    if (d.cual !== 'actual' && (lotesP.length || elementosP.length)) {
-      pags.push({ id: 'futuro', titulo: 'MAPA DE LA FINCA SOÑADA', sub: 'Usos propuestos a 10 años', lotes: lotesP, elementos: elementosP, prefijo: 'P' });
-    }
     if (!p.geojson && !lotes.length && !lotesP.length) return { pags: [], aviso: 'El predio aún no tiene límite ni lotes dibujados: no hay qué mapear.' };
+    const pags = [];
+    if (d.cual !== 'futuro') pags.push({ id: 'actual', titulo: 'MAPA DE LA FINCA HOY', lotes, elementos, prefijo: 'L' });
+    if (d.cual !== 'actual' && (lotesP.length || elementosP.length)) {
+      pags.push({ id: 'futuro', titulo: 'MAPA DE LA FINCA SOÑADA', lotes: lotesP, elementos: elementosP, prefijo: 'P' });
+    }
     if (!pags.length) return { pags: [], aviso: 'El predio aún no tiene finca soñada dibujada.' };
 
-    // Misma extensión en las dos hojas, para que se puedan comparar
+    // Misma extensión en las dos planchas, para compararlas
     const todas = [p.geojson].concat(lotes.concat(lotesP, elementos, elementosP).map((x) => x.geojson)).filter(Boolean);
     let bx0 = Infinity, by0 = Infinity, bx1 = -Infinity, by1 = -Infinity;
     todas.forEach((g) => coords(g).forEach(([lon, lat]) => {
       const [x, y] = mundo(lon, lat); bx0 = Math.min(bx0, x); bx1 = Math.max(bx1, x); by0 = Math.min(by0, y); by1 = Math.max(by1, y);
     }));
-    const caja = [bx0, by0, bx1, by1];
+    const v = vista([bx0, by0, bx1, by1], 0.8);
 
-    // Punto del predio para la ubicación
+    // Referencias: municipio, vereda, ríos y vías que caen en la plancha
     let punto = (p.longitud != null && p.latitud != null) ? [Number(p.longitud), Number(p.latitud)] : null;
-    if (!punto) { const [lo, la] = lonlat((bx0 + bx1) / 2, (by0 + by1) / 2); punto = [lo, la]; }
-    const ver = veredas && punto ? veredas.features.find((f) => f.geometry && String(f.properties.cod_mpio) === String(p.cod_mpio) && enGeom(punto, f.geometry)) : null;
-    const ubic = ubicacion({ municipios, veredas, codMpio: p.cod_mpio, punto, nomDpto, nomMpio: p.municipio || '—',
-      nomVereda: p.vereda || (ver && ver.properties.nombre) || '' }, 230, 176);
+    if (!punto) punto = lonlat((bx0 + bx1) / 2, (by0 + by1) / 2);
+    const mpios = municipios ? municipios.features.filter((f) => f.geometry) : [];
+    const mpioSel = mpios.find((f) => String(f.properties.cod_mpio) === String(p.cod_mpio)) || null;
+    const veredasMpio = veredas ? veredas.features.filter((f) => f.geometry && String(f.properties.cod_mpio) === String(p.cod_mpio)) : [];
+    const verSel = veredasMpio.find((f) => enGeom(punto, f.geometry)) || null;
+    const [la0, lb0, la1, lb1] = v.ll;
+    const dentro = (g) => coords(g).some(([x, y]) => x >= la0 && x <= la1 && y >= lb0 && y <= lb1);
+    const enVista = (fc) => (fc ? fc.features.filter((f) => f.geometry && cruzaCaja(f.geometry, v.ll) && dentro(f.geometry)) : []);
+    const ref = { mpios, mpioSel, veredasMpio, verSel, punto,
+      veredasVista: enVista(veredas), riosVista: enVista(rios), viasVista: enVista(vias) };
 
-    // Tamaño de los recuadros
-    const nLey = (pg) => {
-      const u = new Set(pg.lotes.map((l) => l.cultivo || 'Sin uso definido')).size;
-      const e = new Set(pg.elementos.map((x) => x.tipo)).size;
-      return 1 + u + e;
-    };
-    const cajas = (pg) => {
-      const n = nLey(pg), dos = n > 12, filas = dos ? Math.ceil(n / 2) : n;
-      pg.leyDos = dos;
-      return [{ id: 'ubic', w: 252, h: 462 }, { id: 'rotulo', w: 300, h: 262 },
-        { id: 'leyenda', w: dos ? 420 : 232, h: 52 + filas * 16.5 }, { id: 'nesc', w: 300, h: 70 }];
-    };
-
-    // El predio tan grande como se pueda sin que los recuadros tapen formas
-    const escalas = [0.9, 0.82, 0.75, 0.68, 0.62, 0.56, 0.5, 0.45, 0.4, 0.35, 0.3];
-    let elegido = null;
-    for (const f of escalas) {
-      const v = vista(caja, f);
-      const res = pags.map((pg) => acomodar(mascara(v, [p.geojson].concat(pg.lotes.map((l) => l.geojson), pg.elementos.map((e) => e.geojson))), cajas(pg)));
-      const tapado = res.reduce((t, r) => t + r.tapado, 0);
-      if (!elegido || tapado < elegido.tapado) elegido = { v, res, tapado };
-      if (tapado === 0) break;
-    }
+    const nomVereda = p.vereda || (verSel && verSel.properties.nombre) || '';
+    const sub = [`Departamento del ${nomDpto}`, `Municipio de ${p.municipio || '—'}`, nomVereda ? (/^vereda/i.test(nomVereda) ? nomVereda : 'Vereda ' + nomVereda) : null,
+      `Código ${p.cod_predio}`, p.area_sig_ha != null ? `${num(p.area_sig_ha, 2)} ha` : null, 'Planificación Predial Sostenible (ZAP II)'].filter(Boolean).join('  ·  ');
     const nomArch = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^A-Za-z0-9_-]+/g, '_');
-    const html = pags.map((pg, i) => hoja({ v: elegido.v, puestos: elegido.res[i].puestos, titulo: pg.titulo, sub: pg.sub, predio: p,
-      lotes: pg.lotes, elementos: pg.elementos, colorDe: d.colorDe, colorEl: d.colorElemento || (() => '#1e88e5'), prefijo: pg.prefijo,
-      ubic, logo, tecnico: d.tecnico, nomDpto })
-      .replace('<div class="pagina">', `<div class="pagina" data-archivo="Mapa_${pg.id === 'actual' ? 'finca_hoy' : 'finca_sonada'}_${nomArch(p.cod_predio)}">`)
-      .replace('class="caja leyenda"', pg.leyDos ? 'class="caja leyenda dos"' : 'class="caja leyenda"'));
+    const html = pags.map((pg) => plancha({ v, ref, titulo: pg.titulo, sub, predio: p, lotes: pg.lotes, elementos: pg.elementos,
+      colorDe: d.colorDe, colorEl: d.colorElemento || (() => '#1e88e5'), prefijo: pg.prefijo, logos: { cbs, inst }, tecnico: d.tecnico, nomDpto, cajaPredio: v.ll })
+      .replace('<div class="pagina">', `<div class="pagina" data-archivo="Mapa_${pg.id === 'actual' ? 'finca_hoy' : 'finca_sonada'}_${nomArch(p.cod_predio)}">`));
     return { pags, html, archivo: 'Mapas_' + nomArch(p.cod_predio) };
   }
 
@@ -591,7 +550,7 @@
     if (!w) { alert('El navegador bloqueó la ventana de los mapas. Permita las ventanas emergentes para este sitio.'); return null; }
     w.document.open();
     w.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Mapas ${esc(d.predio.cod_predio)}</title>
-      <style>${ESTILO}</style></head><body><div class="barra"><span class="estado">Preparando los mapas…</span></div></body></html>`);
+      <style>${ESTILO}</style></head><body><div class="barra-acc"><span class="estado">Preparando los mapas…</span></div></body></html>`);
     w.document.close();
     try {
       const r = await construir(d);
@@ -602,7 +561,7 @@
       w.document.open();
       w.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Mapas ${esc(d.predio.cod_predio)}</title>
         <style>${ESTILO}</style></head><body data-archivo="${esc(r.archivo || 'Mapas')}">
-        <div class="barra">${botones}<button onclick="window.close()">Cerrar</button><span id="estado" class="estado"></span></div>
+        <div class="barra-acc">${botones}<button onclick="window.close()">Cerrar</button><span id="estado" class="estado"></span></div>
         ${r.pags.length ? r.html.join('') : `<div class="pagina"><p class="aviso-p">${esc(r.aviso)}</p></div>`}
         <script>${SCRIPT}<\/script></body></html>`);
       w.document.close();

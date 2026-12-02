@@ -4782,7 +4782,7 @@
         <button class="btn btn-borde btn-peq" data-accion="mapas-predio" data-cual="actual"${hoyOk ? '' : ' disabled'}>Mapa actual</button>
         <button class="btn btn-borde btn-peq" data-accion="mapas-predio" data-cual="futuro"${futOk ? '' : ' disabled'}>Mapa futuro</button>
       </div>
-      <p class="sin-datos">${hoyOk ? (futOk ? 'Mapas en hoja A4 horizontal, listos para PDF, imagen o impresión.'
+      <p class="sin-datos">${hoyOk ? (futOk ? 'Mapas en A4 horizontal con el diseño del atlas de ZAP 1, listos para PDF, imagen o impresión.'
         : 'El mapa futuro se habilita cuando se dibuje la finca soñada.') : 'Los mapas se habilitan cuando el predio tenga límite o lotes dibujados.'}</p>
     </div>`;
   }
