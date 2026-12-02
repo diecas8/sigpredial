@@ -412,7 +412,6 @@
 
     return `<div class="pagina">
       <div class="cab">
-        <div class="cab-p">Plan de Zonificación Ambiental</div>
         <div class="cab-t">${esc(titulo)} – ${esc(String(p.nombre || p.cod_predio || '').toUpperCase())}</div>
         <div class="cab-s">${esc(sub)}</div>
         <img class="cab-logo" src="${esc(logos.zap)}" alt="ZAP · Zonificación Ambiental Participativa"></div>
@@ -466,7 +465,7 @@
   .barra-acc .estado { color: #fff; font-size: 13px; }
   .pagina { position: relative; width: ${PW}px; height: ${PH}px; margin: 14px auto; background: #fff; box-shadow: 0 2px 14px rgba(0,0,0,.18); overflow: hidden;
     border: 2px solid ${VERDE}; }
-  .cab { position: absolute; left: 0; top: 0; width: 100%; height: 84px; background: ${VERDE}; border-bottom: 5px solid ${ORO}; padding: 8px 22px 0; color: #fff; }
+  .cab { position: absolute; left: 0; top: 0; width: 100%; height: 84px; background: ${VERDE}; border-bottom: 5px solid ${ORO}; padding: 16px 22px 0; color: #fff; }
   .cab { padding-right: 200px; }
   .cab-logo { position: absolute; right: 18px; top: 12px; height: 58px; }
   .cab-p { font-size: 13px; font-weight: 700; color: #9cc56b; margin-bottom: 3px; }
