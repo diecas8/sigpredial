@@ -5002,7 +5002,7 @@
       const tLotes = lotesH.reduce((t, l) => t + area(l), 0);
       const sinLote = aPredio - tLotes >= 0.005 ? aPredio - tLotes : 0;
       // Áreas redondeadas a 2 decimales que suman exacto el área del predio (igual que en los mapas)
-      const k100 = Math.round(aPredio * 100), crudos = CATS.map((c) => porCat[c].ha).concat([sinLote]);
+      const k100 = Math.round((tLotes - aPredio > 0.02 ? tLotes : aPredio) * 100), crudos = CATS.map((c) => porCat[c].ha).concat([sinLote]);
       const base = crudos.map((v) => Math.floor(v * 100)), resto = k100 - base.reduce((x, y) => x + y, 0);
       crudos.map((v, i) => [v * 100 - Math.floor(v * 100), i]).sort((x, y) => y[0] - x[0])
         .slice(0, Math.max(0, resto)).forEach(([, i]) => { base[i] += 1; });
