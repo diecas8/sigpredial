@@ -2246,7 +2246,7 @@
   // Rol de consulta: ve su departamento (o todos) pero no crea, cambia ni borra nada (sql/43)
   const soloConsulta = () => !api.demo && !!S.perfil && S.perfil.rol === 'consulta';
   const ACCIONES_LECTURA = ['ficha', 'abrir-ficha', 'ver-determinantes', 'ver-zonificacion', 'ver-suelos', 'ver-posibilidades', 'ver-pendiente', 'ver-plancha', 'ver-predio',
-    'ver-pruebas', 'ver-todas-visita1', 'excel-visita1', 'imprimir', 'corr-mapa', 'actual', 'ambos', 'cancelar'];
+    'ver-pruebas', 'ver-todas-visita1', 'excel-visita1', 'excel-predio', 'mapas-predio', 'imprimir', 'corr-mapa', 'actual', 'ambos', 'cancelar'];
   function marcarConsulta() {
     document.body.classList.toggle('solo-consulta', soloConsulta());
     if (!soloConsulta() || document.getElementById('estiloConsulta')) return;
@@ -2653,6 +2653,7 @@
           ? '<button class="btn btn-peligro btn-peq" data-accion="borrar-predio">Eliminar predio</button>' : ''}</div></div>
       ${htmlForm('predio', p, ed)}
     </div>`;
+    if (p.id && !ed) html += tarjetaDocumentos(p);
     if (p.id) {
       const puede = puedeEditar(p);
       html += `<div class="tarjeta">
@@ -3886,6 +3887,10 @@
           refrescarCalidad();
         }
       });
+    } else if (a === 'excel-predio') {
+      await descargarExcelPredio(btn);
+    } else if (a === 'mapas-predio') {
+      abrirMapas(btn.dataset.cual || 'ambos');
     } else if (a === 'ver-predio') {
       dibujarSeleccion(true);
     } else if (a === 'ver-determinantes') {
@@ -4612,6 +4617,174 @@
       aviso(`Excel descargado: ${r.visitas.length} encuestas de la Visita 1 y ${r.lineaBase.length} de línea base del ${NOMBRE_DPTO[codDpto] || codDpto}.`);
     } catch (e) { aviso(e.message, true); }
     btn.disabled = false; btn.textContent = txt;
+  }
+
+  // ---------- Excel del plan predial: todo lo del predio abierto en un solo archivo
+  // (lotes, visión, posibilidades de manejo, finca soñada, determinantes, plan de acción y las tablas 1, 2 y 4 del formato)
+  async function descargarExcelPredio(btn) {
+    const p = S.predio;
+    if (!p || !p.id) return;
+    const txt = btn.textContent;
+    btn.disabled = true; btn.textContent = '⏳ Preparando…';
+    try {
+      const X = await cargarXLSX();
+      const wb = X.utils.book_new();
+      const hoy = new Date();
+      const n = (v, d) => (v == null || v === '' || Number.isNaN(Number(v)) ? null : Number(Number(v).toFixed(d)));
+      const area = (l) => Number(l.area_sig_ha != null ? l.area_sig_ha : (l.area_declarada_ha || 0)) || 0;
+      const aPredio = Number(p.area_sig_ha) || Number(p.area_declarada_ha) || 0;
+      const pct = (ha) => (aPredio > 0 && ha != null ? Number((100 * ha / aPredio).toFixed(1)) : null);
+      const hoja = (nombre, aoa, anchoMax) => {
+        const ws = X.utils.aoa_to_sheet(aoa);
+        const cab = aoa.findIndex((f) => f.length > 1);
+        ws['!cols'] = (aoa[cab] || aoa[0]).map((t, i) => ({ wch: Math.min(anchoMax || 50, Math.max(String(t == null ? '' : t).length + 2,
+          ...aoa.slice(cab + 1, 300).map((f) => String(f[i] == null ? '' : f[i]).length + 1))) }));
+        X.utils.book_append_sheet(wb, ws, nombre);
+      };
+      const titulo = (t) => [[t], [`Predio ${p.cod_predio} · ${p.nombre || ''} · ${p.municipio || ''}, vereda ${p.vereda || '—'}`], []];
+      const cat = (id) => ((S.pps && S.pps.acciones) || []).find((a) => a.id === +id) || {};
+      const apoyo = (c) => (((S.pps && S.pps.apoyos) || []).find((a) => a.codigo === c) || {}).nombre || c;
+      const meta = esMetaPredio(p);
+      const lotesH = S.lotes || [], lotesP = S.lotesProp || [];
+
+      // Datos del predio
+      const on = p.longitud != null && p.latitud != null && window.proj4
+        ? (() => { try { return window.proj4('EPSG:4326', SRC_COLOMBIA[9377][1], [Number(p.longitud), Number(p.latitud)]); } catch (e) { return null; } })() : null;
+      hoja('Predio', [['Sigpredial · Plan predial del predio'], [],
+        ['Código Sigpredial', p.cod_predio], ['Código Humboldt', p.cod_humboldt || p.codigo_zap || null], ['Nombre del predio', p.nombre],
+        ['Departamento', NOMBRE_DPTO[String(p.cod_mpio || '').slice(0, 2)] || null], ['Municipio', p.municipio], ['Vereda', p.vereda],
+        ['Tenencia', p.tenencia || null], ['Área declarada (ha)', n(p.area_declarada_ha, 4)], ['Área SIG (ha)', n(p.area_sig_ha, 4)],
+        ['Lotes de hoy', lotesH.length], ['Lotes de la finca soñada', lotesP.length], ['Acciones del plan', (S.plan || []).length],
+        ['Latitud / longitud (WGS84)', p.latitud != null ? `${num(p.latitud, 6)} / ${num(p.longitud, 6)}` : null],
+        ['Este / Norte (Origen Nacional)', on ? `${on[0].toFixed(1)} / ${on[1].toFixed(1)}` : null],
+        ['Altitud (msnm)', n(p.altitud_msnm, 0)]].concat(meta ? [['¿Interés en firmar acuerdos de conservación?',
+          ({ si: 'Sí', no: 'No', ya_tiene: 'Ya tiene' })[p.acuerdo_conservacion] || null]] : [], [[],
+        ['Generado', hoy.toLocaleString('es-CO')], ['Por', (S.perfil && S.perfil.nombre) || null],
+        ['Nota', 'Áreas en MAGNA-SIRGAS 2018 / Origen Nacional (EPSG:9377). Los mapas actual y futuro se descargan con el botón «Mapas» del predio.'],
+        ['Datos personales', 'Uso interno del proyecto (Ley 1581 de 2012).']]), 90);
+
+      // 1. Lotes de hoy
+      hoja('1. Lotes', titulo('1. Lotes del predio (usos actuales)').concat([['Lote', 'Código', 'Uso / cultivo', 'Tipo de cobertura', 'Zona PPS',
+        'Área SIG (ha)', '% del predio', 'Observaciones']], lotesH.map((l) => [nomLote(l), l.cod_lote, l.cultivo, l.tipo_cobertura, l.zona_pps,
+        n(area(l), 4), pct(area(l)), l.observaciones || null]), [['Total', null, null, null, null, n(lotesH.reduce((t, l) => t + area(l), 0), 4),
+        pct(lotesH.reduce((t, l) => t + area(l), 0)), null]]));
+
+      // Tabla 1. Principales usos del suelo (hoy y finca soñada)
+      const usos = {};
+      lotesH.forEach((l) => { const k = l.cultivo || 'Sin uso definido'; usos[k] = usos[k] || { tipo: l.tipo_cobertura, h: 0, nh: 0, f: 0, nf: 0 }; usos[k].h += area(l); usos[k].nh++; });
+      lotesP.forEach((l) => { const k = l.cultivo || 'Sin uso definido'; usos[k] = usos[k] || { tipo: l.tipo_cobertura, h: 0, nh: 0, f: 0, nf: 0 }; usos[k].f += area(l); usos[k].nf++; });
+      const filasUso = Object.entries(usos).sort((a, b) => b[1].h - a[1].h || b[1].f - a[1].f);
+      hoja('Tabla 1 Usos del suelo', titulo('Tabla 1. Principales usos del suelo').concat([['Uso o cobertura', 'Tipo', 'Lotes hoy', 'Área hoy (ha)', '% hoy',
+        'Lotes finca soñada', 'Área finca soñada (ha)', '% finca soñada', 'Cambio (ha)']], filasUso.map(([u, x]) => [u, x.tipo || null, x.nh || null, n(x.h, 2), pct(x.h),
+        x.nf || null, n(x.f, 2), pct(x.f), n(x.f - x.h, 2)])));
+
+      // 2. Visión de la finca
+      const v = S.ppsPredio || {};
+      const etq = Object.fromEntries((CAMPOS.prospectiva || []).map((c) => [c.k, c.l]));
+      hoja('2. Visión', titulo('2. Visión de la finca (finca soñada)').concat([['Aspecto', 'Lo que dice la familia']],
+        CAMPOS_VISION.map((k) => [etq[k] || k, v[k] || null]),
+        [['Fecha del taller', v.fecha_taller || null], ['Participantes hombres', v.participantes_hombres ?? null],
+          ['Participantes mujeres', v.participantes_mujeres ?? null], ['Participantes jóvenes', v.participantes_jovenes ?? null]]), 110);
+
+      // 3. Posibilidades de acciones de manejo
+      const posib = S.posibPredio === p.id ? (S.posib || []) : [];
+      const grupos = {};
+      posib.forEach((x) => { const k = x.uso_hoy + '|' + x.posibilidad; (grupos[k] = grupos[k] || Object.assign({}, x, { area_ha: 0 })).area_ha += Number(x.area_ha) || 0; });
+      hoja('3. Posibilidades', titulo('3. Posibilidades de acciones de manejo').concat(posib.length
+        ? [['Uso de hoy', 'Posibilidad de manejo', 'Línea PDEA hoy', 'Línea PDEA posible', 'Área (ha)', '% del predio']].concat(Object.values(grupos)
+          .sort((a, b) => ORDEN_POSIB.indexOf(a.clave) - ORDEN_POSIB.indexOf(b.clave) || b.area_ha - a.area_ha)
+          .map((x) => [x.uso_hoy, x.posibilidad, x.linea_hoy || null, x.clave === 'franja' ? null : (x.linea_prop || null), n(x.area_ha, 2), pct(x.area_ha)]),
+        [[], ['Es una guía por reglas a partir de los lotes de hoy y del agua dibujada. La familia define su finca soñada y su plan.']])
+        : [['Sin posibilidades calculadas: el predio necesita límite y lotes de hoy dibujados.']]));
+
+      // 4. Finca soñada: lotes propuestos
+      hoja('4. Finca soñada', titulo('4. Cuadro de usos de la finca soñada').concat([['Lote', 'Zona PPS', 'Uso o cobertura propuesta', 'Cobertura Corine',
+        'Área (ha)', '% del predio', 'Qué se quiere lograr']], lotesP.map((l) => [nomLote(l), l.zona_pps || null, l.cultivo || null, l.cobertura_clc || null,
+        n(area(l), 4), pct(area(l)), l.observaciones || null]), [['Total', null, null, null, n(lotesP.reduce((t, l) => t + area(l), 0), 4),
+        pct(lotesP.reduce((t, l) => t + area(l), 0)), null]]), 60);
+
+      // Tabla 2. Determinantes y restricciones ambientales
+      const det = S.detPredio === p.id ? (S.determinantes || []) : [];
+      const enPunto = det.length && det.every((d) => d.en_punto);
+      hoja('Tabla 2 Determinantes', titulo('Tabla 2. Principales determinantes y restricciones ambientales').concat(det.length
+        ? [['Tipo', 'Determinante', 'Categoría', 'Nivel', 'Área en el predio (ha)', '% del predio', 'Acción recomendada', 'Indicación', 'Directriz de manejo', 'Fuente']]
+          .concat(det.map((d) => [esBTZA(d) ? 'Zonificación ambiental' : 'Determinante ambiental', esBTZA(d) ? d.categoria : d.grupo,
+            esBTZA(d) ? null : (d.categoria && d.categoria !== d.grupo ? d.categoria : null), esBTZA(d) ? null : (NIVEL_DET[d.nivel] || null),
+            n(d.area_ha, 2), pct(d.area_ha), accionDet(d) || null, d.indicacion || null,
+            (infoBTZA(d) && (infoBTZA(d).f + ' ' + infoBTZA(d).t)) || corpoDet(d) || null, d.fuente || null]))
+          .concat(enPunto ? [[], ['El predio no tiene límite: las determinantes salen del punto GPS, sin hectáreas.']] : [])
+          .concat([[], ['Si dos determinantes se cruzan, manda la de mayor protección. Escala 1:25.000 a 1:100.000: los bordes son aproximados.']])
+        : [['No se encontraron determinantes para este predio.']]), 70);
+      if (meta) {
+        const zarp = S.zarpPredio === p.id ? (S.zarp || []) : [];
+        const loteDe = (id) => lotesH.find((l) => l.id === id);
+        hoja('ZARP Cormacarena', titulo('Zonificación ZARP sugerida (Cormacarena, Res. 1413 de 2024)').concat([['Lote', 'Uso de hoy', 'Zona de Cormacarena', '% del lote',
+          '¿Conflicto de uso?', 'ZARP sugerida', 'Zona PPS', 'Motivo']], zarp.map((z) => [loteDe(z.lote_id) ? nomLote(loteDe(z.lote_id)) : null, z.uso || null,
+          z.determinante || 'Sin instrumento de Cormacarena', n(z.pct, 0), z.conflicto == null ? null : (z.conflicto ? 'Sí' : 'No'), z.zarp || null, z.zona_pps || null, z.motivo || null])), 60);
+      }
+
+      // 5. Plan de acción (detalle)
+      const plan = (S.plan || []).slice().sort((a, b) => (a.prioridad || 9) - (b.prioridad || 9)
+        || TIPOS_ACCION.indexOf(cat(a.accion_id).tipo) - TIPOS_ACCION.indexOf(cat(b.accion_id).tipo));
+      const loteTodos = (id) => todosLotes().find((l) => l.id === id);
+      const linea = (a) => { const li = a.elemento_linea_id ? (S.elementosProp.lineas || []).find((x) => x.id === a.elemento_linea_id) : null; return li ? `${li.tipo} ${num(li.longitud_m, 0)} m` : null; };
+      const respaldo = (c) => meta ? (c.cormacarena_ref ? 'Cormacarena ZARP: ' + c.cormacarena_ref : null) : (c.corpo_ref ? 'Corpoamazonia: ' + c.corpo_ref : null);
+      hoja('5. Plan de acción', titulo('5. Plan de acción').concat([['Prioridad', 'Tipo', 'Acción', 'Lote', 'Línea', 'Cantidad', 'Unidad', 'Plazo', 'Estado',
+        'Apoyos', 'Responsable', 'Observaciones', 'Respaldo de la corporación']], plan.map((a) => { const c = cat(a.accion_id), l = loteTodos(a.lote_id); return [
+        a.prioridad || null, c.tipo || null, c.nombre || null, l ? nomLote(l) + (l.cultivo ? ' · ' + l.cultivo : '') : null, linea(a), n(a.cantidad, 2), a.unidad || null,
+        PLAZO[a.plazo] || null, a.estado === 'concertado' ? 'Concertada' : 'Borrador', (a.apoyos || []).map(apoyo).join(', ') || null,
+        a.responsable || null, a.observaciones || null, respaldo(c)]; })), 60);
+
+      // Tabla 4. Principales acciones y medidas de manejo (agrupadas por acción)
+      const porAcc = {};
+      plan.forEach((a) => {
+        const c = cat(a.accion_id), k = (c.nombre || '—') + '|' + (a.unidad || '');
+        const g = porAcc[k] = porAcc[k] || { c, unidad: a.unidad, cant: 0, hayCant: false, lotes: new Set(), plazos: new Set(), conc: 0, n: 0, prio: 9 };
+        if (a.cantidad != null) { g.cant += Number(a.cantidad) || 0; g.hayCant = true; }
+        const l = loteTodos(a.lote_id); if (l) g.lotes.add(nomLote(l));
+        if (a.plazo) g.plazos.add(PLAZO[a.plazo]);
+        g.n++; if (a.estado === 'concertado') g.conc++;
+        g.prio = Math.min(g.prio, a.prioridad || 9);
+      });
+      hoja('Tabla 4 Acciones de manejo', titulo('Tabla 4. Principales acciones y medidas de manejo').concat([['Tipo', 'Acción o medida de manejo', 'Cantidad', 'Unidad',
+        'Dónde (lotes)', 'Plazo', 'Prioridad', 'Concertadas']], Object.values(porAcc)
+        .sort((a, b) => TIPOS_ACCION.indexOf(a.c.tipo) - TIPOS_ACCION.indexOf(b.c.tipo) || a.prio - b.prio)
+        .map((g) => [g.c.tipo || null, g.c.nombre || null, g.hayCant ? n(g.cant, 2) : null, g.unidad || null, [...g.lotes].join(', ') || null,
+          [...g.plazos].join(', ') || null, g.prio < 9 ? g.prio : null, `${g.conc} de ${g.n}`])));
+
+      X.writeFile(wb, `Plan_predial_${String(p.cod_predio).replace(/[^A-Za-z0-9_-]+/g, '_')}_${hoy.toISOString().slice(0, 10)}.xlsx`);
+      aviso(`Excel del predio ${p.cod_predio} descargado: ${lotesH.length} lotes de hoy, ${lotesP.length} de la finca soñada y ${plan.length} acciones.`);
+    } catch (e) { aviso(e.message, true); }
+    btn.disabled = false; btn.textContent = txt;
+  }
+
+  // ---------- Mapas del plan predial (finca hoy y finca soñada), en hoja A4 horizontal
+  async function abrirMapas(cual) {
+    if (!window.SIP_MAPAS) return aviso('No se pudo cargar el módulo de mapas.', true);
+    const plano = (el) => (el.areas || []).map((e) => Object.assign({ geometria: 'area' }, e))
+      .concat((el.lineas || []).map((e) => Object.assign({ geometria: 'linea' }, e)))
+      .concat((el.puntos || []).map((e) => Object.assign({ geometria: 'punto' }, e)));
+    window.SIP_MAPAS.abrir({ cual, predio: S.predio, lotes: S.lotes, lotesProp: S.lotesProp,
+      elementos: plano(S.elementos), elementosProp: plano(S.elementosProp),
+      tecnico: S.tecnicoPredio || (S.perfil ? S.perfil.nombre : ''), colorDe: colorLote, colorElemento });
+  }
+
+  // Tarjeta con los documentos del plan predial
+  function tarjetaDocumentos(p) {
+    if (!p.id) return '';
+    const hoyOk = !!(p.geojson || (S.lotes || []).some((l) => l.geojson));
+    const futOk = (S.lotesProp || []).some((l) => l.geojson);
+    return `<div class="tarjeta tarjeta-docs">
+      <div class="tarjeta-cab"><h2>Documentos del plan predial</h2></div>
+      <div class="docs-botones">
+        <button class="btn btn-acento btn-peq" data-accion="excel-predio" title="Lotes, visión, posibilidades, finca soñada, determinantes, plan de acción y las tablas 1, 2 y 4">📥 Excel del predio</button>
+        <button class="btn btn-borde btn-peq" data-accion="mapas-predio" data-cual="ambos"${hoyOk ? '' : ' disabled'}>🗺 Mapas: hoy y finca soñada</button>
+        <button class="btn btn-borde btn-peq" data-accion="mapas-predio" data-cual="actual"${hoyOk ? '' : ' disabled'}>Mapa actual</button>
+        <button class="btn btn-borde btn-peq" data-accion="mapas-predio" data-cual="futuro"${futOk ? '' : ' disabled'}>Mapa futuro</button>
+      </div>
+      <p class="sin-datos">${hoyOk ? (futOk ? 'Mapas en hoja A4 horizontal, listos para PDF, imagen o impresión.'
+        : 'El mapa futuro se habilita cuando se dibuje la finca soñada.') : 'Los mapas se habilitan cuando el predio tenga límite o lotes dibujados.'}</p>
+    </div>`;
   }
 
   async function abrirTablero() {
