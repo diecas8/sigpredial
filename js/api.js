@@ -500,6 +500,12 @@
         return ok(r);
       },
       // Zona ZARP sugerida por Cormacarena para cada lote actual (solo Meta, sql/60)
+      // ¿El usuario es del equipo que arma el Anexo 4 (plan predial)? La marca la pone el administrador (sql/63)
+      async soyEquipoAnexo4() {
+        const r = await sb.rpc('soy_equipo_anexo4');
+        if (r.error) throw new Error(r.error.message);
+        return r.data === true;
+      },
       async zarpLotes(predioId) {
         const r = await sb.rpc('zarp_lotes', { p_predio: predioId });
         if (r.error && /does not exist|schema cache|could not find/i.test(r.error.message)) return [];
@@ -1054,7 +1060,7 @@
       async perfil() {
         let acepto = null;
         try { acepto = localStorage.getItem('sip_demo_acepto_datos'); } catch (e) { /* sin almacenamiento */ }
-        return { nombre: 'Usuario de demostración', rol: 'admin', activo: true, acepto_datos_en: acepto };
+        return { nombre: 'Usuario de demostración', rol: 'admin', activo: true, acepto_datos_en: acepto, equipo_anexo4: true };
       },
 
       async catalogos() {
@@ -1384,6 +1390,7 @@
       async posibilidadesManejo(id) { return espera((D.posibilidades || {})[id] || []); },
       async zonificacionLotes() { return espera([]); },
       async zarpLotes() { return espera([]); },
+      async soyEquipoAnexo4() { return espera(true); },
       async tablero(codDpto) { return espera(tableroDemo(codDpto)); },
       async guardarMeta(codDpto, predios, hectareas) {
         D.metas = D.metas || {}; D.metas[codDpto] = { predios, hectareas }; return espera();

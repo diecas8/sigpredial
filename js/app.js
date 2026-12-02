@@ -2246,7 +2246,7 @@
   // Rol de consulta: ve su departamento (o todos) pero no crea, cambia ni borra nada (sql/43)
   const soloConsulta = () => !api.demo && !!S.perfil && S.perfil.rol === 'consulta';
   const ACCIONES_LECTURA = ['ficha', 'abrir-ficha', 'ver-determinantes', 'ver-zonificacion', 'ver-suelos', 'ver-posibilidades', 'ver-pendiente', 'ver-plancha', 'ver-predio',
-    'ver-pruebas', 'ver-todas-visita1', 'excel-visita1', 'excel-predio', 'mapas-predio', 'imprimir', 'corr-mapa', 'actual', 'ambos', 'cancelar'];
+    'ver-pruebas', 'ver-todas-visita1', 'excel-visita1', 'excel-predio', 'mapas-predio', 'excel-anexo4', 'imprimir', 'corr-mapa', 'actual', 'ambos', 'cancelar'];
   function marcarConsulta() {
     document.body.classList.toggle('solo-consulta', soloConsulta());
     if (!soloConsulta() || document.getElementById('estiloConsulta')) return;
@@ -2653,7 +2653,7 @@
           ? '<button class="btn btn-peligro btn-peq" data-accion="borrar-predio">Eliminar predio</button>' : ''}</div></div>
       ${htmlForm('predio', p, ed)}
     </div>`;
-    if (p.id && !ed) html += tarjetaDocumentos(p);
+    if (p.id && !ed) html += tarjetaDocumentos(p) + tarjetaAnexo4(p);
     if (p.id) {
       const puede = puedeEditar(p);
       html += `<div class="tarjeta">
@@ -3889,6 +3889,8 @@
       });
     } else if (a === 'excel-predio') {
       await descargarExcelPredio(btn);
+    } else if (a === 'excel-anexo4') {
+      await descargarAnexo4(btn);
     } else if (a === 'mapas-predio') {
       abrirMapas(btn.dataset.cual || 'ambos');
     } else if (a === 'ver-predio') {
@@ -4754,6 +4756,394 @@
 
       X.writeFile(wb, `Plan_predial_${String(p.cod_predio).replace(/[^A-Za-z0-9_-]+/g, '_')}_${hoy.toISOString().slice(0, 10)}.xlsx`);
       aviso(`Excel del predio ${p.cod_predio} descargado: ${lotesH.length} lotes de hoy, ${lotesP.length} de la finca soñada y ${plan.length} acciones.`);
+    } catch (e) { aviso(e.message, true); }
+    btn.disabled = false; btn.textContent = txt;
+  }
+
+  // ---------- Anexo 4: Excel del plan predial ordenado como el formato (solo el equipo del Anexo 4, sql/63)
+  // Cada hoja es una sección del formato. Verde claro: viene del portal (revisar). Amarillo: lo completa el equipo.
+  let cargaXLSXEstilo = null;
+  function cargarXLSXEstilo() {
+    if (window.XLSX && window.XLSX.__estilos) return Promise.resolve(window.XLSX);
+    cargaXLSXEstilo = cargaXLSXEstilo || new Promise((ok, mal) => {
+      const s = document.createElement('script');
+      s.src = 'https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js';
+      s.onload = () => { if (window.XLSX) { window.XLSX.__estilos = true; ok(window.XLSX); } else mal(new Error('No se pudo cargar el generador de Excel.')); };
+      s.onerror = () => { cargaXLSXEstilo = null; mal(new Error('No se pudo cargar el generador de Excel. Revise la conexión.')); };
+      document.head.appendChild(s);
+    });
+    return cargaXLSXEstilo;
+  }
+  const esEquipoAnexo4 = () => !!(S.perfil && S.perfil.equipo_anexo4);
+
+  function tarjetaAnexo4(p) {
+    if (!p.id || !esEquipoAnexo4()) return '';
+    return `<div class="tarjeta tarjeta-docs tarjeta-anexo4">
+      <div class="tarjeta-cab"><h2>Anexo 4 · Plan predial</h2><span class="chip chip-borrador">Solo equipo</span></div>
+      <p class="sin-datos">Excel con la información del predio ordenada como el formato del plan predial de uso y manejo sostenible:
+        una hoja por sección y las tablas 1 a 6 con las mismas columnas. En verde lo que sale del portal; en amarillo lo que completa el equipo.</p>
+      <div class="docs-botones"><button class="btn btn-acento btn-peq" data-accion="excel-anexo4">📥 Excel del Anexo 4</button></div>
+    </div>`;
+  }
+
+  async function descargarAnexo4(btn) {
+    const p = S.predio;
+    if (!p || !p.id) return;
+    const txt = btn.textContent;
+    btn.disabled = true; btn.textContent = '⏳ Preparando…';
+    try {
+      let permitido = esEquipoAnexo4();
+      if (navigator.onLine) permitido = await api.soyEquipoAnexo4();
+      if (!permitido) throw new Error('Este Excel solo lo puede generar el equipo del Anexo 4.');
+      const X = await cargarXLSXEstilo();
+      const V = window.SIP_VISITA1 || { secciones: [], cultivos: [], opciones: {} };
+      const wb = X.utils.book_new();
+      const hoy = new Date();
+      const meta = esMetaPredio(p);
+      const dpto = NOMBRE_DPTO[String(p.cod_mpio || '').slice(0, 2)] || '';
+      const corpo = meta ? 'Cormacarena' : 'Corpoamazonia';
+      const ha = (v, d = 2) => (v == null || v === '' || Number.isNaN(Number(v)) ? null : Number(Number(v).toFixed(d)));
+      const area = (l) => Number(l.area_sig_ha != null ? l.area_sig_ha : (l.area_declarada_ha || 0)) || 0;
+      const aPredio = Number(p.area_sig_ha) || Number(p.area_declarada_ha) || 0;
+      const pct = (x) => (aPredio > 0 && x != null ? Number((100 * x / aPredio).toFixed(1)) : null);
+      const tx = (n, d = 2) => num(n, d);
+      const COMPLETAR = (q) => '[Completar' + (q ? ': ' + q : '') + ']';
+
+      // Encuesta de la Visita 1 más reciente (procesada)
+      const v1 = (S.carac || []).filter((c) => esVisita1(c) && c.datos).sort((a, b) => String(b.fecha_visita || b.recibido_en).localeCompare(String(a.fecha_visita || a.recibido_en)))[0];
+      const d1 = (v1 && v1.datos) || {};
+      const campos = {};
+      (V.secciones || []).forEach((s) => s.c.forEach((c) => { campos[c[0]] = c; }));
+      const kv = (k) => { const v = d1[k]; if (v == null || v === '') return ''; return campos[k] ? valorV1(campos[k], v) : String(v); };
+      const sinV1 = v1 ? '' : ' (no hay encuesta de la Visita 1 en el portal)';
+      const ver = (k, q) => kv(k) || COMPLETAR(q + sinV1);
+      const fuenteV1 = v1 ? `Visita 1 (Kobo)${v1.fecha_visita ? ', ' + v1.fecha_visita : ''}` : 'Visita 1 (Kobo)';
+
+      const lotesH = (S.lotes || []).filter((l) => l.geojson || l.area_sig_ha);
+      const lotesP = S.lotesProp || [];
+      const lineas = (S.elementos && S.elementos.lineas) || [], puntos = (S.elementos && S.elementos.puntos) || [];
+      const det = S.detPredio === p.id ? (S.determinantes || []) : [];
+      const suelos = S.detPredio === p.id ? (S.suelos || []) : [];
+      const posib = S.posibPredio === p.id ? (S.posib || []) : [];
+      const zon = S.zonPredio === p.id ? (S.zonLotes || []) : [];
+      const zarp = S.zarpPredio === p.id ? (S.zarp || []) : [];
+      const vis = S.ppsPredio || {};
+      const cat = (id) => ((S.pps && S.pps.acciones) || []).find((a) => a.id === +id) || {};
+      const apoyo = (c) => (((S.pps && S.pps.apoyos) || []).find((a) => a.codigo === c) || {}).nombre || c;
+      const pr = S.productor || {};
+      const productor = [pr.nombres, pr.apellidos].filter(Boolean).join(' ');
+      const familia = pr.apellidos ? 'familia ' + pr.apellidos : COMPLETAR('nombre de la familia');
+      const finca = p.nombre || COMPLETAR('nombre de la finca');
+
+      // ---- Estilos y armado de hojas
+      const borde = { top: { style: 'thin', color: { rgb: 'C9C4B5' } }, bottom: { style: 'thin', color: { rgb: 'C9C4B5' } },
+        left: { style: 'thin', color: { rgb: 'C9C4B5' } }, right: { style: 'thin', color: { rgb: 'C9C4B5' } } };
+      const ES = {
+        tit: { font: { bold: true, sz: 14, color: { rgb: 'FFFFFF' } }, fill: { fgColor: { rgb: '1F3A2B' } }, alignment: { vertical: 'center' } },
+        nota: { font: { italic: true, sz: 10, color: { rgb: '555555' } }, alignment: { wrapText: true, vertical: 'top' } },
+        cab: { font: { bold: true, color: { rgb: 'FFFFFF' } }, fill: { fgColor: { rgb: '456A3E' } }, alignment: { wrapText: true, vertical: 'center' }, border: borde },
+        sec: { font: { bold: true, color: { rgb: '1F3A2B' } }, fill: { fgColor: { rgb: 'E3EAD9' } }, alignment: { wrapText: true, vertical: 'top' }, border: borde },
+        dato: { alignment: { wrapText: true, vertical: 'top' }, border: borde },
+        portal: { fill: { fgColor: { rgb: 'EEF4E8' } }, alignment: { wrapText: true, vertical: 'top' }, border: borde },
+        completar: { font: { italic: true, color: { rgb: '7A5C00' } }, fill: { fgColor: { rgb: 'FFF2B3' } }, alignment: { wrapText: true, vertical: 'top' }, border: borde },
+        total: { font: { bold: true }, fill: { fgColor: { rgb: 'E3EAD9' } }, alignment: { vertical: 'top' }, border: borde },
+        cuerpo: { alignment: { wrapText: true, vertical: 'top' } }
+      };
+      // filas: { tipo: 'tit'|'nota'|'cab'|'sec'|'total'|'texto'|'' , c: [...] }. En filas normales: col 0 = etiqueta, el resto = datos del portal
+      const hoja = (nombre, anchos, filas) => {
+        const ncol = anchos.length;
+        const ws = {}, merges = [];
+        filas.forEach((f, r) => {
+          const celdas = f.c || [];
+          const enteraFila = f.tipo === 'tit' || f.tipo === 'nota' || f.tipo === 'texto';
+          for (let c = 0; c < (enteraFila ? 1 : ncol); c++) {
+            let v = celdas[c];
+            if (v === undefined) v = enteraFila ? '' : null;
+            let s;
+            if (f.tipo === 'tit') s = ES.tit;
+            else if (f.tipo === 'nota') s = ES.nota;
+            else if (f.tipo === 'texto') s = ES.cuerpo;
+            else if (f.tipo === 'cab') s = ES.cab;
+            else if (f.tipo === 'sec') s = ES.sec;
+            else if (f.tipo === 'total') s = ES.total;
+            else if (typeof v === 'string' && v.startsWith('[Completar')) s = ES.completar;
+            else if (c < (f.etq || 1) && !f.todoPortal) s = ES.sec;
+            else s = (v === null || v === '') ? ES.completar : ES.portal;
+            if ((v === null || v === '') && !enteraFila && !f.tipo && c > 0) v = '[Completar]';
+            const cel = typeof v === 'number' ? { v, t: 'n', s } : { v: v == null ? '' : String(v), t: 's', s };
+            if (typeof v === 'number' && f.fmt && f.fmt[c]) cel.z = f.fmt[c];
+            ws[X.utils.encode_cell({ r, c })] = cel;
+          }
+          if (enteraFila && ncol > 1) merges.push({ s: { r, c: 0 }, e: { r, c: ncol - 1 } });
+        });
+        ws['!ref'] = X.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: Math.max(filas.length - 1, 0), c: ncol - 1 } });
+        ws['!cols'] = anchos.map((w) => ({ wch: w }));
+        ws['!merges'] = merges;
+        ws['!rows'] = filas.map((f) => (f.tipo === 'tit' ? { hpt: 24 } : f.alto ? { hpt: f.alto } : f.tipo === 'texto' ? { hpt: Math.max(15, Math.ceil(String((f.c || [''])[0]).length / (anchos.reduce((a, b) => a + b, 0) * 1.1)) * 15) } : null));
+        X.utils.book_append_sheet(wb, ws, nombre);
+      };
+      const encabezado = (t, nota) => [{ tipo: 'tit', c: [t] }, { tipo: 'nota', c: [`${finca} · ${p.cod_predio}${p.cod_humboldt ? ' · Humboldt ' + p.cod_humboldt : ''} · ${p.municipio || ''}, vereda ${p.vereda || '—'} · ${dpto}`] }]
+        .concat(nota ? [{ tipo: 'nota', c: [nota], alto: 30 }] : []).concat([{ c: [] , tipo: 'texto' }]);
+
+      // ---- 0. Cómo usar
+      hoja('Cómo usar', [26, 90], [
+        { tipo: 'tit', c: ['Anexo 4 · Plan predial de uso y manejo sostenible'] },
+        { tipo: 'nota', c: [`${finca} · ${p.cod_predio} · ${p.municipio || ''}, ${dpto} · Generado el ${hoy.toLocaleDateString('es-CO')} por ${(S.perfil && S.perfil.nombre) || ''}`] },
+        { tipo: 'texto', c: [''] },
+        { tipo: 'cab', c: ['Color', 'Qué significa'] },
+        { todoPortal: true, c: ['Verde claro', 'Viene del portal (Visita 1 de Kobo, lotes, finca soñada, determinantes y plan de acción). Revíselo antes de pasarlo al documento.'] },
+        { c: ['[Completar]', 'Lo completa el equipo con lo que sabe de la visita y la concertación con la familia.'] },
+        { tipo: 'texto', c: [''] },
+        { tipo: 'cab', c: ['Hoja', 'Sección del formato (Anexo 4)'] },
+        ...[['Portada', 'Portada del documento'], ['Presentación', 'Presentación del plan (introducción), con los datos del predio ya puestos'],
+          ['1.1 Condiciones', '1.1 Condiciones biofísicas, sociales y productivas'], ['Tabla 1 Usos', 'Tabla 1. Principales usos del suelo'],
+          ['Tabla 2 Determinantes', '1.2 Determinantes y lineamientos ambientales · Tabla 2'], ['Tabla 3 Brechas', '1.3 Análisis de brechas, conflictos y oportunidades · Tabla 3'],
+          ['2 Zonificación', '2. Zonificación predial: situación actual y zonificación final'], ['3 Prospectiva', '3. Prospectiva o visión de futuro de la finca'],
+          ['Tabla 4 Plan de acción', '4. Plan de acción predial · Tabla 4'], ['Tabla 5 Seguimiento', '4.1 Herramienta de seguimiento · Tabla 5'],
+          ['Tabla 6 Para comenzar', '4.2 Acciones que la familia prioriza para comenzar · Tabla 6'], ['Anexos', '5. Anexos cartográficos y soportes']]
+          .map((x) => ({ todoPortal: true, c: x })),
+        { tipo: 'texto', c: [''] },
+        { tipo: 'nota', c: [`Datos personales de uso interno del proyecto (Ley 1581 de 2012). Áreas en MAGNA-SIRGAS 2018 / Origen Nacional (EPSG:9377).${meta ? ' En el Meta, donde el formato dice Corpoamazonia, va Cormacarena (ZARP, Res. 1413 de 2024).' : ''}`], alto: 30 }]);
+
+      // ---- Portada
+      hoja('Portada', [30, 70], encabezado('Portada').concat([
+        { tipo: 'cab', c: ['Dato', 'Valor'] },
+        { c: ['Nombre de la finca', p.nombre || null] },
+        { c: ['Familia', pr.apellidos ? 'Familia ' + pr.apellidos : null] },
+        { c: ['Productor o productora', productor || null] },
+        { c: ['Vereda y municipio', `${p.vereda || '—'}, ${p.municipio || '—'}, ${dpto}`] },
+        { c: ['Año', '2027'] },
+        { c: ['Foto de la familia en la finca', COMPLETAR('tomarla en la visita; el portal no la tiene')] }]));
+
+      // ---- Presentación
+      const presentacion = `El presente plan corresponde a la finca ${finca}, ubicada en la vereda ${p.vereda || COMPLETAR('vereda')} del municipio de ${p.municipio || COMPLETAR('municipio')}, ${dpto}. ` +
+        `Tiene un área total de ${aPredio ? tx(aPredio, 2) + ' hectáreas' : COMPLETAR('área en hectáreas')} y está a cargo de ${productor || COMPLETAR('nombre del productor o productora')}, integrante de la ${familia}. ` +
+        'Su formulación se realizó juntamente con la familia, a partir de la información recopilada y validada durante las visitas de campo, considerando sus conocimientos, necesidades y las características del predio. ' +
+        'Su punto de partida fue la información levantada en la zonificación ambiental participativa.';
+      hoja('Presentación', [110], encabezado('Presentación del plan (introducción)', 'Párrafo del formato con los datos del predio ya puestos. Los demás párrafos de la presentación son fijos; el agradecimiento va a la ' + familia + '.').concat([
+        { tipo: 'cab', c: ['Párrafo con los datos del predio'] }, { c: [presentacion], todoPortal: true, alto: 75 },
+        { tipo: 'cab', c: ['Agradecimiento'] }, { c: [`Agradecemos sinceramente a la ${familia} por abrirnos las puertas de su hogar, acompañarnos en los recorridos por la finca y compartir sus conocimientos, experiencias e ideas durante las visitas.`], todoPortal: true, alto: 45 }]));
+
+      // ---- 1.1 Condiciones
+      const lineaM = (re) => lineas.filter((e) => re.test(e.tipo || '') || re.test(e.grupo || '')).reduce((t, e) => t + Number(e.longitud_m || 0), 0);
+      const mAgua = lineas.filter((e) => e.grupo === 'Hídrico').reduce((t, e) => t + Number(e.longitud_m || 0), 0);
+      const nNac = puntos.filter((e) => /nacimiento/i.test(e.tipo || '')).length;
+      const cultivosV1 = (d1.cultivo || []).map((c) => [c.cult_nombre, c.cult_area != null ? tx(c.cult_area) + ' ha' : '', c.cult_produccion ? 'producción ' + c.cult_produccion : ''].filter(Boolean).join(', ')).filter(Boolean);
+      const usosTexto = (() => { const u = {}; lotesH.forEach((l) => { const k = l.cultivo || 'Sin uso definido'; u[k] = (u[k] || 0) + area(l); });
+        return Object.entries(u).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k}: ${tx(v)} ha`).join('; '); })();
+      const btza = [...new Set(det.filter(esBTZA).map((d) => d.categoria))];
+      const g = (aspecto, filas) => filas.map((f, i) => ({ c: [i ? '' : aspecto, f[0], f[1], f[2]], tipo: '', etq: 2 }));
+      const filas11 = [
+        ...g('Características generales', [
+          ['Área total', `${aPredio ? tx(aPredio, 2) + ' ha (SIG)' : ''}${p.area_declarada_ha ? ' · declarada ' + tx(p.area_declarada_ha, 2) + ' ha' : ''}${kv('area_total') ? ' · según la familia ' + kv('area_total') + ' ha' : ''}` || null, 'Portal y Visita 1'],
+          ['Tenencia de la tierra', p.tenencia || ver('tenencia', 'tenencia'), 'Portal'],
+          ['Escritura / catastro', [kv('escritura') && 'Escritura: ' + kv('escritura'), kv('catastro') && 'Catastro: ' + kv('catastro')].filter(Boolean).join(' · ') || COMPLETAR(sinV1.trim()), fuenteV1],
+          ['Ubicación', `${dpto}, ${p.municipio || '—'}, vereda ${p.vereda || '—'}${kv('dist_km') ? ` · a ${kv('dist_km')} km de la cabecera` : ''}`, 'Portal y Visita 1'],
+          ['Acceso', [kv('medio_acceso'), kv('estado_via') && 'vía ' + kv('estado_via'), kv('via_fluvial')].filter(Boolean).join(', ') || COMPLETAR('acceso' + sinV1), fuenteV1],
+          ['Cómo llegar', p.como_llegar || null, 'Portal']]),
+        ...g('Condiciones familiares y sociales', [
+          ['Integrantes del hogar', kv('n_integrantes') ? `${kv('n_integrantes')} (${kv('hombres') || 0} hombres, ${kv('mujeres') || 0} mujeres; ${kv('menores18') || 0} menores de 18 y ${kv('mayores60') || 0} mayores de 60)` : COMPLETAR('composición del hogar' + sinV1), fuenteV1],
+          ['Quién trabaja el predio', ver('quien_trabaja', 'quién trabaja'), fuenteV1],
+          ['Fuente principal de ingreso', [kv('ing_principal'), kv('ing_principal_cual')].filter(Boolean).join(': ') || COMPLETAR(sinV1.trim()), fuenteV1],
+          ['Otras fuentes de ingreso', ver('ing_secundarias', 'actividades secundarias'), fuenteV1],
+          ['Organizaciones', kv('iniciativa') === 'Sí' || /^s/i.test(kv('iniciativa')) ? [kv('asociacion'), kv('rol_asociacion')].filter(Boolean).join(' · ') || 'Sí' : ver('iniciativa', 'organizaciones'), fuenteV1],
+          ['Asistencia técnica', [kv('asistencia_tecnica'), kv('at_temas') && 'temas: ' + kv('at_temas'), kv('at_entidades') && 'entidades: ' + kv('at_entidades')].filter(Boolean).join(' · ') || COMPLETAR(sinV1.trim()), fuenteV1]]),
+        ...g('Servicios e infraestructura', [
+          ['Agua para consumo', [kv('agua_consumo'), kv('fuente_agua'), kv('agua_tratada') && 'tratada: ' + kv('agua_tratada')].filter(Boolean).join(' · ') || COMPLETAR(sinV1.trim()), fuenteV1],
+          ['Energía', [kv('energia'), kv('cocina') && 'para cocinar: ' + kv('cocina')].filter(Boolean).join(' · ') || COMPLETAR(sinV1.trim()), fuenteV1],
+          ['Saneamiento y basuras', [kv('saneamiento'), kv('basuras')].filter(Boolean).join(' · ') || COMPLETAR(sinV1.trim()), fuenteV1],
+          ['Conectividad', [kv('internet') && 'Internet: ' + kv('internet'), kv('senal') && 'señal ' + kv('senal')].filter(Boolean).join(' · ') || COMPLETAR(sinV1.trim()), fuenteV1],
+          ['Vivienda', [kv('vivienda_predio') && 'Vivienda en el predio: ' + kv('vivienda_predio'), puntos.filter((e) => /vivienda/i.test(e.tipo || '')).length ? 'dibujada en el mapa' : ''].filter(Boolean).join(' · ') || COMPLETAR(sinV1.trim()), 'Visita 1 y elementos del mapa']]),
+        ...g('Usos actuales del suelo', [['Distribución en hectáreas', usosTexto || COMPLETAR('no hay lotes de hoy dibujados'), 'Lotes del portal (ver Tabla 1)']]),
+        ...g('Actividades productivas', [
+          ['Cultivos principales', cultivosV1.join('; ') || COMPLETAR('cultivos' + sinV1), fuenteV1],
+          ['Ganadería', /^s/i.test(kv('ganaderia')) ? [kv('n_bovinos') && kv('n_bovinos') + ' bovinos', kv('tipo_ganaderia'), kv('forma_ganado')].filter(Boolean).join(' · ') : (kv('ganaderia') || COMPLETAR(sinV1.trim())), fuenteV1],
+          ['Otras especies', [kv('otras_especies'), kv('n_aves') && kv('n_aves') + ' aves', kv('n_caprinos') && kv('n_caprinos') + ' caprinos', kv('especie_otra') && kv('especie_otra') + (kv('n_especie_otra') ? ' (' + kv('n_especie_otra') + ')' : '')].filter(Boolean).join(' · ') || null, fuenteV1],
+          ['Turismo', kv('turismo') ? [kv('turismo'), kv('turismo_cual')].filter(Boolean).join(': ') : null, fuenteV1]]),
+        ...g('Recursos naturales', [
+          ['Fuentes de agua', [kv('fuente_hidrica') && 'Tiene: ' + kv('fuente_hidrica'), kv('tipo_fuente'), kv('nombre_fuente'), mAgua ? `${tx(mAgua, 0)} m de cauces dibujados` : '', nNac ? `${nNac} nacimiento(s) dibujado(s)` : ''].filter(Boolean).join(' · ') || COMPLETAR(sinV1.trim()), 'Visita 1 y elementos del mapa'],
+          ['Bosque nativo', [kv('bosque_nativo'), kv('area_bosque') && kv('area_bosque') + ' ha según la familia', kv('usos_bosque') && 'usos: ' + kv('usos_bosque')].filter(Boolean).join(' · ') || COMPLETAR(sinV1.trim()), fuenteV1],
+          ['Áreas de importancia ambiental', det.filter((x) => !esBTZA(x)).map((x) => x.grupo + (x.area_ha != null ? ` (${tx(x.area_ha)} ha)` : '')).join('; ') || 'Sin determinantes en el predio', 'Determinantes del portal']]),
+        ...g('Prácticas de manejo', [
+          ['Prácticas que aplica', [kv('practicas'), kv('practicas_otra')].filter(Boolean).join(' · ') || COMPLETAR(sinV1.trim()), fuenteV1],
+          ['Agroquímicos', [kv('agroquimicos'), kv('tipo_agroquimicos')].filter(Boolean).join(' · ') || COMPLETAR(sinV1.trim()), fuenteV1]]),
+        ...g('Contexto en el paisaje', [
+          ['Zonificación ambiental (BTZA)', btza.join('; ') || COMPLETAR('sin zonificación BTZA en el portal'), 'Zonificación PDET (MADS) en el portal'],
+          ['Cuenca, AEIA, conectividad', COMPLETAR('cuenca, área de especial importancia ambiental y conectividad'), '']])];
+      hoja('1.1 Condiciones', [26, 28, 70, 26], encabezado('1.1 Condiciones biofísicas, sociales y productivas', 'Insumos para redactar la sección (en promedio 2 páginas con la 1.2 y 1.3).')
+        .concat([{ tipo: 'cab', c: ['Aspecto del formato', 'Dato', 'Lo que tiene el portal', 'De dónde sale'] }], filas11));
+
+      // ---- Tabla 1. Usos del suelo (las 7 filas del formato)
+      const ACFC = /patio productivo|huerta|pancoger|especies menores/i;
+      const categoria = (l) => {
+        const u = l.cultivo || '', t = l.tipo_cobertura || '';
+        if (ACFC.test(u) || t === 'Agricultura campesina') return 'Área de ACFC';
+        if (/rastrojo|descanso/i.test(u) || t === 'Descanso') return 'Rastrojos';
+        if (/bosque|forestal|maderable/i.test(u) || t === 'Forestal') return 'Bosques';
+        if (/vivienda|infraestructura|construc/i.test(u)) return 'Vivienda e infraestructura';
+        if (t === 'Pecuario' && !/piscicultura/i.test(u)) return 'Pasto / Ganadería';
+        if (['Permanente', 'Semipermanente', 'Transitorio', 'Agroforestal'].includes(t)) return 'Cultivos agrícolas';
+        return 'Otros usos';
+      };
+      const CATS = ['Cultivos agrícolas', 'Pasto / Ganadería', 'Área de ACFC', 'Bosques', 'Rastrojos', 'Vivienda e infraestructura', 'Otros usos'];
+      const porCat = {};
+      CATS.forEach((c) => { porCat[c] = { ha: 0, usos: {} }; });
+      lotesH.forEach((l) => { const c = porCat[categoria(l)]; c.ha += area(l); const u = l.cultivo || 'Sin uso definido'; c.usos[u] = (c.usos[u] || 0) + area(l); });
+      const usosDe = (c) => Object.entries(porCat[c].usos).sort((a, b) => b[1] - a[1]).map(([u, v]) => `${u} ${tx(v)} ha`).join('; ');
+      const caracteristica = {
+        'Cultivos agrícolas': [usosDe('Cultivos agrícolas'), cultivosV1.length ? 'Según la familia: ' + cultivosV1.join('; ') : ''],
+        'Pasto / Ganadería': [usosDe('Pasto / Ganadería'), kv('n_bovinos') ? `${kv('n_bovinos')} bovinos${kv('tipo_ganaderia') ? ', ' + kv('tipo_ganaderia') : ''}` : ''],
+        'Área de ACFC': [usosDe('Área de ACFC'), [kv('otras_especies'), kv('n_aves') && kv('n_aves') + ' aves'].filter(Boolean).join(', ')],
+        'Bosques': [usosDe('Bosques'), kv('usos_bosque') ? 'Usos: ' + kv('usos_bosque') : ''],
+        'Rastrojos': [usosDe('Rastrojos')],
+        'Vivienda e infraestructura': [usosDe('Vivienda e infraestructura'), puntos.filter((e) => e.grupo !== 'Hídrico').length ? 'Elementos dibujados: ' + [...new Set(puntos.filter((e) => e.grupo !== 'Hídrico').map((e) => e.tipo))].join(', ') : ''],
+        'Otros usos': [usosDe('Otros usos')]
+      };
+      const tLotes = lotesH.reduce((t, l) => t + area(l), 0);
+      const sinLote = aPredio - tLotes;
+      hoja('Tabla 1 Usos', [28, 13, 15, 75], encabezado('Tabla 1. Principales usos del suelo', 'Filas del formato. Las hectáreas salen de los lotes de hoy dibujados; la última columna mezcla los usos del mapa y lo que dijo la familia en la Visita 1.')
+        .concat([{ tipo: 'cab', c: ['Uso actual del suelo', 'Área (ha)', 'Porcentaje (%)', 'Actividad o características principales'] }],
+          CATS.map((c) => ({ c: [c, ha(porCat[c].ha) || 0, pct(porCat[c].ha) || 0, caracteristica[c].filter(Boolean).join('\n') || (porCat[c].ha ? null : 'No hay en el predio')], fmt: { 1: '0.00', 2: '0.0' } })),
+          sinLote > 0.01 ? [{ c: ['Área sin lote dibujado', ha(sinLote), pct(sinLote), COMPLETAR('dibujar o asignar uso a esta área')], fmt: { 1: '0.00', 2: '0.0' } }] : [],
+          [{ tipo: 'total', c: ['Área total de la finca', ha(aPredio), 100, '100 % de la superficie del predio'], fmt: { 1: '0.00', 2: '0.0' } }]));
+
+      // ---- Tabla 2. Determinantes y restricciones
+      const franja = posib.filter((x) => x.clave === 'franja').reduce((t, x) => t + Number(x.area_ha || 0), 0);
+      const detNoB = det.filter((x) => !esBTZA(x));
+      const ley2 = det.filter((x) => x.grupo === 'Reserva Forestal Ley 2ª');
+      const limSuelo = {}; suelos.forEach((s) => (s.limitantes || []).forEach((l) => { limSuelo[l] = (limSuelo[l] || 0) + Number(s.area_ha || 0); }));
+      const zarpTxt = meta && zarp.length ? 'ZARP de Cormacarena por lote: ' + zarp.map((z) => { const l = lotesH.find((x) => x.id === z.lote_id); return `${l ? nomLote(l) : '—'} ${z.zarp || 'sin zona'}${z.determinante ? ' (' + z.determinante + ')' : ''}`; }).join('; ') : '';
+      const t2 = [
+        ['Fuentes hídricas', 'Ríos, quebradas, nacimientos o humedales y cercanía a lo productivo. Si la ronda no está acotada: 30 m a cada lado de los cauces y 100 m alrededor de los nacimientos.',
+          [kv('fuente_hidrica') && 'Según la familia: ' + [kv('tipo_fuente'), kv('nombre_fuente')].filter(Boolean).join(', '), kv('dist_fuente') && 'Distancia a lo productivo: ' + kv('dist_fuente'),
+            mAgua ? `Dibujados: ${tx(mAgua, 0)} m de cauces` : '', nNac ? `${nNac} nacimiento(s)` : '', franja ? `Franja de protección del agua (30 m / 100 m, Decreto 1076 de 2015): ${tx(franja)} ha` : '',
+            COMPLETAR(`¿la ronda está acotada por ${corpo}?`)].filter(Boolean).join('\n'), 'Visita 1, elementos y posibilidades de manejo'],
+        ['Áreas de importancia ambiental', 'Bosques nativos, áreas de conservación y relación con áreas protegidas u otras figuras, con la resolución que las declara y los usos que permite.',
+          [kv('bosque_nativo') && 'Bosque nativo: ' + kv('bosque_nativo') + (kv('area_bosque') ? ' (' + kv('area_bosque') + ' ha según la familia)' : ''),
+            kv('area_protegida') && 'Área protegida: ' + [kv('area_protegida'), kv('area_protegida_nombre'), kv('area_protegida_ubic')].filter(Boolean).join(', '),
+            ley2.length ? 'Reserva Forestal Ley 2ª: ' + ley2.map((x) => (x.categoria || '') + (x.area_ha != null ? ' ' + tx(x.area_ha) + ' ha' : '')).join('; ') : '',
+            porCat.Bosques.ha ? `Bosques dibujados: ${tx(porCat.Bosques.ha)} ha` : '', zarpTxt].filter(Boolean).join('\n') || null, 'Visita 1, determinantes y lotes'],
+        ['Restricciones y riesgos ambientales', 'Zonas que se inundan, erosión, agrietamientos, movimientos en masa u otras condiciones que limiten el uso.',
+          [kv('inundacion') && 'Inundación: ' + [kv('inundacion'), kv('inundacion_det')].filter(Boolean).join(', '), kv('remocion') && 'Agrietamientos o derrumbes: ' + [kv('remocion'), kv('remocion_det')].filter(Boolean).join(', '),
+            kv('degradacion') && 'Suelo cansado o degradado: ' + [kv('degradacion'), kv('degradacion_det')].filter(Boolean).join(', '),
+            Object.keys(limSuelo).length ? 'Suelos (IGAC): ' + Object.entries(limSuelo).map(([l, v]) => `${l} ${tx(v)} ha`).join('; ') : ''].filter(Boolean).join('\n') || null, 'Visita 1 y suelos IGAC'],
+        ['Permisos ambientales', 'Permisos de uso del agua, aprovechamiento forestal u otros.', [kv('permiso_futuro'), kv('permiso_cual')].filter(Boolean).join(': ') || null, fuenteV1],
+        ['Determinantes ambientales aplicables', `Figuras de ordenamiento y restricciones aplicables (Ley 2ª, determinantes de ${corpo}, rondas, entre otras), verificadas con las resoluciones vigentes.`,
+          detNoB.map((x) => `${x.grupo}${x.categoria && x.categoria !== x.grupo ? ' · ' + x.categoria : ''}${x.area_ha != null ? ': ' + tx(x.area_ha) + ' ha' : ' (en el punto GPS)'}${NIVEL_DET[x.nivel] ? ' · ' + NIVEL_DET[x.nivel] : ''}${accionDet(x) ? ' · acción: ' + accionDet(x) : ''}`).join('\n') || 'No se encontraron determinantes en el predio', 'Determinantes del portal']];
+      hoja('Tabla 2 Determinantes', [26, 45, 70, 24], encabezado('Tabla 2. Principales determinantes y restricciones ambientales', 'Máximo 1 página. Si dos determinantes se cruzan, manda la de mayor protección.')
+        .concat([{ tipo: 'cab', c: ['Situación identificada', 'Información por registrar', 'Descripción / localización', 'De dónde sale'] }],
+          t2.map((r) => ({ c: [r[0], r[1], r[2], r[3]], etq: 2 }))));
+
+      // ---- Tabla 3. Brechas, conflictos y oportunidades
+      const PRODUCTIVO = ['Pecuario', 'Permanente', 'Semipermanente', 'Transitorio'];
+      const conflictos = [];
+      lotesH.filter((l) => PRODUCTIVO.includes(l.tipo_cobertura)).forEach((l) => {
+        zon.filter((z) => z.lote_id === l.id && Number(z.pct) >= 10 && INFO_BTZA[z.categoria] && (INFO_BTZA[z.categoria].fuera || INFO_BTZA[z.categoria].condic))
+          .forEach((z) => conflictos.push(`${nomLote(l)} ${l.cultivo || ''} (${tx(area(l))} ha): ${tx(z.pct, 0)} % en ${z.categoria}${INFO_BTZA[z.categoria].fuera ? ', fuera de la frontera agrícola' : ', uso condicionado'}`));
+      });
+      zarp.filter((z) => z.conflicto).forEach((z) => { const l = lotesH.find((x) => x.id === z.lote_id); conflictos.push(`${l ? nomLote(l) : '—'} ${z.uso || ''}: en conflicto con ${z.determinante || 'Cormacarena'} → ZARP sugerida ${z.zarp || ''}`); });
+      const posTxt = (claves) => { const g2 = {}; posib.filter((x) => claves.includes(x.clave)).forEach((x) => { g2[x.posibilidad] = (g2[x.posibilidad] || 0) + Number(x.area_ha || 0); });
+        return Object.entries(g2).map(([k, v]) => `${k}: ${tx(v)} ha`).join('; '); };
+      const t3 = [
+        ['Problemáticas ambientales', 'Deterioro de fuentes hídricas, pérdida de cobertura, erosión, degradación del suelo, residuos u otras.',
+          [kv('degradacion_det') && 'Suelo degradado: ' + kv('degradacion_det'), kv('remocion_det') && 'Agrietamientos o derrumbes: ' + kv('remocion_det'), kv('basuras') && 'Basuras: ' + kv('basuras'), kv('agroquimicos') && 'Agroquímicos: ' + [kv('agroquimicos'), kv('tipo_agroquimicos')].filter(Boolean).join(', ')].filter(Boolean).join('\n') || null],
+        ['Conflictos de uso del suelo', 'Áreas donde el uso actual no corresponde con las condiciones, las restricciones o la vocación del suelo.',
+          conflictos.join('\n') || 'El portal no encontró lotes productivos en zonas fuera de la frontera agrícola o de uso condicionado (revisar en campo)'],
+        ['Limitaciones productivas y sociales', 'Acceso, infraestructura, servicios, asistencia técnica, capacidades o comercialización.',
+          [kv('situaciones') && 'Lo que más afecta la producción: ' + [kv('situaciones'), kv('situaciones_otra')].filter(Boolean).join(', '), kv('situaciones_desc'),
+            kv('estado_via') && 'Vía de acceso: ' + kv('estado_via'), /^no/i.test(kv('asistencia_tecnica')) ? 'No recibe asistencia técnica' : '', /^no/i.test(kv('internet')) ? 'Sin internet' : ''].filter(Boolean).join('\n') || null],
+        ['Oportunidades de conservación y restauración', 'Protección de bosques y nacimientos, recuperación de áreas deterioradas y conectividad.',
+          posTxt(['franja', 'regen', 'bosque', 'humedal']) || null],
+        ['Oportunidades productivas', 'Mejorar los sistemas actuales, diversificar, agroforestales o silvopastoriles, autoconsumo y prácticas sostenibles.',
+          [posTxt(['silvo', 'agrof', 'pnmb', 'cultivo', 'pancoger']), vis.vision_productiva && 'Lo que quiere la familia: ' + vis.vision_productiva].filter(Boolean).join('\n') || null],
+        ['Capacidades y fortalezas de la familia', 'Conocimientos, experiencias, prácticas ambientales y participación organizativa.',
+          [vis.vision_capacidades, kv('asociacion') && 'Asociación: ' + kv('asociacion'), kv('practicas') && 'Prácticas: ' + kv('practicas')].filter(Boolean).join('\n') || null]];
+      hoja('Tabla 3 Brechas', [26, 40, 60, 40], encabezado('Tabla 3. Principales problemáticas, conflictos y oportunidades', 'Máximo 1 página. La recomendación la escribe el equipo con la familia.')
+        .concat([{ tipo: 'cab', c: ['Situación identificada', 'Información por registrar', 'Descripción / localización', 'Oportunidad de manejo o recomendación'] }],
+          t3.map((r) => ({ c: [r[0], r[1], r[2], COMPLETAR()], etq: 2 }))));
+
+      // ---- 2. Zonificación predial
+      const zonas = {};
+      lotesP.forEach((l) => { const k = l.zona_pps || 'Sin zona'; (zonas[k] = zonas[k] || { ha: 0, lotes: [], usos: {} }).ha += area(l); zonas[k].lotes.push(nomLote(l)); const u = l.cultivo || 'Sin uso'; zonas[k].usos[u] = (zonas[k].usos[u] || 0) + area(l); });
+      const cambios = {};
+      lotesH.forEach((l) => { const k = l.cultivo || 'Sin uso definido'; (cambios[k] = cambios[k] || [0, 0])[0] += area(l); });
+      lotesP.forEach((l) => { const k = l.cultivo || 'Sin uso definido'; (cambios[k] = cambios[k] || [0, 0])[1] += area(l); });
+      const filasCambio = Object.entries(cambios).filter(([, [a, b]]) => Math.abs(b - a) >= 0.01).sort((a, b) => Math.abs(b[1][1] - b[1][0]) - Math.abs(a[1][1] - a[1][0]));
+      hoja('2 Zonificación', [30, 14, 14, 60], encabezado('2. Zonificación predial', 'Los mapas se descargan en el portal con el botón «Mapas: hoy y finca soñada» (Documentos del plan predial).')
+        .concat([{ tipo: 'cab', c: ['2.1 Situación actual', '', '', ''] },
+          { c: ['Extensión total', ha(aPredio), null, 'hectáreas (SIG)'], fmt: { 1: '0.00' } },
+          { c: ['Usos identificados del suelo', null, null, usosTexto || null] },
+          { c: ['Determinantes ambientales', null, null, detNoB.map((x) => x.grupo + (x.area_ha != null ? ' ' + tx(x.area_ha) + ' ha' : '')).join('; ') || 'Sin determinantes en el predio'] },
+          { c: ['Conflictos de uso', null, null, conflictos.join('; ') || 'Sin conflictos encontrados por el portal (revisar en campo)'] },
+          { tipo: 'texto', c: [''] },
+          { tipo: 'cab', c: ['2.2 Zonificación final (zonas de la finca soñada)', 'Área (ha)', '% del predio', 'Lotes y usos'] }],
+          Object.keys(zonas).length ? Object.entries(zonas).sort((a, b) => b[1].ha - a[1].ha).map(([z, x]) => ({ c: [z, ha(x.ha), pct(x.ha), `${x.lotes.join(', ')} · ` + Object.entries(x.usos).map(([u, v]) => `${u} ${tx(v)} ha`).join('; ')], fmt: { 1: '0.00', 2: '0.0' } }))
+            : [{ c: ['Sin finca soñada dibujada', null, null, COMPLETAR('dibujar la finca soñada en el portal')] }],
+          [{ tipo: 'texto', c: [''] }, { tipo: 'cab', c: ['Principales cambios (uso)', 'Hoy (ha)', 'Finca soñada (ha)', 'Cambio'] }],
+          filasCambio.length ? filasCambio.map(([u, [a, b]]) => ({ c: [u, ha(a), ha(b), `${b > a ? 'aumenta' : 'disminuye'} ${tx(Math.abs(b - a))} ha`], fmt: { 1: '0.00', 2: '0.00' } }))
+            : [{ c: ['Sin cambios de uso registrados', null, null, null] }],
+          [{ c: ['Descripción del mapa de zonificación final', null, null, COMPLETAR('zonas acordadas, superficies y principales acciones')] }]));
+
+      // ---- 3. Prospectiva
+      hoja('3 Prospectiva', [42, 85], encabezado('3. Prospectiva o visión de futuro de la finca', 'Lo que escribió el técnico con la familia en «La finca soñada» del portal.')
+        .concat([{ tipo: 'cab', c: ['Aspecto del formato', 'Lo que dijo la familia'] }],
+          [['La finca que soñamos en 10 años', 'vision_familia'], ['Ambiental', 'vision_ambiental'], ['Productivo', 'vision_productiva'],
+            ['Fortalecimiento de la ACFC (alimentos para la familia)', 'vision_alimentacion'], ['Infraestructura y bienestar', 'vision_infraestructura'],
+            ['Transformaciones prioritarias (3, 6 y 10 años)', 'vision_cambios'], ['Capacidades y apoyos', 'vision_capacidades']]
+            .map(([t, k]) => ({ c: [t, vis[k] || null] })),
+          [{ c: ['Fortalecimiento de producción sostenible: ¿qué iniciativa sostenible podría implementar en el predio?', COMPLETAR('el portal aún no tiene esta pregunta')] },
+            { c: ['Fecha del taller y participantes', vis.fecha_taller ? `${vis.fecha_taller} · ${vis.participantes_hombres || 0} hombres, ${vis.participantes_mujeres || 0} mujeres, ${vis.participantes_jovenes || 0} jóvenes` : null] }]));
+
+      // ---- Tabla 4, 5 y 6. Plan de acción
+      const PLZ = { corto: 'CP (hasta 3 años)', mediano: 'MP (más de 3 y hasta 6 años)', largo: 'LP (más de 6 y hasta 10 años)' };
+      const plan = (S.plan || []).slice().sort((a, b) => (a.prioridad || 9) - (b.prioridad || 9)
+        || ['corto', 'mediano', 'largo'].indexOf(a.plazo) - ['corto', 'mediano', 'largo'].indexOf(b.plazo)
+        || TIPOS_ACCION.indexOf(cat(a.accion_id).tipo) - TIPOS_ACCION.indexOf(cat(b.accion_id).tipo));
+      const todosL = todosLotes();
+      const lugar = (a) => {
+        const l = todosL.find((x) => x.id === a.lote_id);
+        const li = a.elemento_linea_id ? (S.elementosProp.lineas || []).find((x) => x.id === a.elemento_linea_id) : null;
+        return [l ? `${nomLote(l)}${l.zona_pps ? ' · zona ' + l.zona_pps : ''}${l.cultivo ? ' · ' + l.cultivo : ''}` : '', li ? `${li.tipo} (${tx(li.longitud_m, 0)} m)` : ''].filter(Boolean).join(' · ') || null;
+      };
+      const VERIF = { 'Conservación': 'Recorrido con la familia y foto en el mismo punto; comparar con el mapa del predio',
+        'Restauración': 'Conteo de árboles vivos y fotos en el mismo punto; medir el área en el mapa',
+        'Producción sostenible': 'Medición del área o conteo en el recorrido; registro de producción de la familia',
+        'Diversificación': 'Conteo de plantas o animales en el recorrido; registro de producción',
+        'Vivienda y saneamiento': 'Visita y foto de la obra terminada y funcionando' };
+      const codigo = (i) => 'A' + String(i + 1).padStart(2, '0');
+      hoja('Tabla 4 Plan de acción', [8, 30, 42, 34, 26, 36], encabezado('Tabla 4. Principales acciones y medidas de manejo',
+        'Plazos: CP hasta 3 años; MP más de 3 y hasta 6; LP más de 6 y hasta 10. Las fuentes de apoyo son posibilidades de gestión, no recursos aprobados.')
+        .concat([{ tipo: 'cab', c: ['Código', 'Zona / lugar', 'Acción y recomendación de manejo', 'Resultado esperado / cómo verificarlo', 'Plazo y responsable', 'Necesidades y posibles apoyos'] }],
+          plan.length ? plan.map((a, i) => { const c = cat(a.accion_id); return { c: [codigo(i), lugar(a),
+            [c.nombre, a.observaciones].filter(Boolean).join('\n') + (a.estado === 'concertado' ? '' : '\n(acción en borrador, sin concertar)'),
+            a.cantidad != null ? `${tx(a.cantidad)} ${a.unidad || ''} de ${String(c.nombre || '').toLowerCase()}\n${COMPLETAR('cómo verificarlo')}` : COMPLETAR('meta verificable: cantidad, área o condición'),
+            [PLZ[a.plazo] || COMPLETAR('plazo'), a.responsable || COMPLETAR('responsable')].join('\n'),
+            [(a.apoyos || []).map(apoyo).join(', '), COMPLETAR('posible entidad o fuente de apoyo')].filter(Boolean).join('\n')] }; })
+            : [{ c: ['—', COMPLETAR('el predio aún no tiene plan de acción en el portal')] }]));
+      hoja('Tabla 5 Seguimiento', [8, 30, 34, 42, 46], encabezado('Tabla 5. Herramienta de seguimiento',
+        'Indicador y forma de verificar sugeridos por el portal a partir de la cantidad y el tipo de cada acción: ajústelos para cada predio.')
+        .concat([{ tipo: 'cab', c: ['Código', 'Zona / componente', 'Acción', 'Indicador (sugerido)', '¿Cómo verificar? (sugerido)'] }],
+          plan.length ? plan.map((a, i) => { const c = cat(a.accion_id); return { c: [codigo(i), lugar(a), c.nombre || null,
+            a.cantidad != null ? `${a.unidad || 'Cantidad'} de ${String(c.nombre || '').toLowerCase()} establecidos (meta: ${tx(a.cantidad)} ${a.unidad || ''})` : COMPLETAR('indicador'),
+            VERIF[c.tipo] || COMPLETAR('cómo verificar')] }; })
+            : [{ c: ['—', COMPLETAR('sin plan de acción')] }]));
+      const prim = plan.slice(0, 3);
+      hoja('Tabla 6 Para comenzar', [10, 8, 40, 46, 40], encabezado('Tabla 6. Acciones que la familia prioriza para comenzar',
+        'El portal propone las 3 primeras por prioridad y plazo. Confirme con la familia y registre el primer paso concreto.')
+        .concat([{ tipo: 'cab', c: ['Prioridad', 'Código', 'Acción', 'Primer paso acordado', 'Quién lo impulsará / cuándo'] }],
+          [0, 1, 2].map((i) => { const a = prim[i]; const c = a ? cat(a.accion_id) : {};
+            return { c: [i + 1, a ? codigo(i) : null, a ? c.nombre : COMPLETAR(), COMPLETAR(), a ? [a.responsable || COMPLETAR('quién'), PLZ[a.plazo] ? PLZ[a.plazo].split(' ')[0] : '', COMPLETAR('cuándo')].filter(Boolean).join(' · ') : COMPLETAR()] }; })));
+
+      // ---- Anexos
+      hoja('Anexos', [34, 80], encabezado('5. Anexos cartográficos y soportes').concat([
+        { tipo: 'cab', c: ['Anexo', 'Dónde se saca'] },
+        { todoPortal: true, c: ['Anexo 1. Mapa actual del predio', lotesH.length ? 'Portal → predio → Documentos del plan predial → «Mapa actual» (PDF o imagen)' : COMPLETAR('dibujar los lotes de hoy')] },
+        { todoPortal: true, c: ['Anexo 2. Mapa futuro', lotesP.length ? 'Portal → predio → Documentos del plan predial → «Mapa futuro» (PDF o imagen)' : COMPLETAR('dibujar la finca soñada')] },
+        { todoPortal: true, c: ['Mapa social', 'Plancha de cartografía social del predio (tarjeta «Plancha» del predio en el portal)'] },
+        { c: ['Foto de la familia', COMPLETAR('tomarla en la visita')] }]));
+
+      X.writeFile(wb, `Anexo4_Plan_predial_${String(p.cod_predio).replace(/[^A-Za-z0-9_-]+/g, '_')}_${hoy.toISOString().slice(0, 10)}.xlsx`);
+      aviso(`Excel del Anexo 4 del predio ${p.cod_predio} descargado.${v1 ? '' : ' Ojo: el predio no tiene encuesta de la Visita 1 en el portal.'}`);
     } catch (e) { aviso(e.message, true); }
     btn.disabled = false; btn.textContent = txt;
   }

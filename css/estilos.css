@@ -865,3 +865,5 @@ textarea::placeholder { color: #9aa596; font-style: italic; opacity: 1; }
 
 /* Documentos del plan predial (Excel del predio y mapas) */
 .tarjeta-docs .docs-botones { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 6px; }
+.tarjeta-anexo4 { border-left: 4px solid #c9a93a; }
+.tarjeta-anexo4 .tarjeta-cab .chip { margin-left: auto; }
