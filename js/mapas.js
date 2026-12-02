@@ -386,7 +386,7 @@
           ${tecnico ? 'Elaboró: ' + esc(tecnico) + '<br>' : ''}Corporación Biocomercio Sostenible · ${esc(mes)}</div>
       </div>
       <div class="pie">
-        <img class="l-inst" src="${esc(logos.inst)}" alt="Ministerio de Ambiente · Instituto Humboldt · Fondo Colombia Sostenible">
+        <img class="l-inst" src="${esc(logos.inst)}" alt="Instituto Humboldt">
         <div class="l-col"><div>En colaboración con</div><img src="${esc(logos.cbs)}" alt="Corporación Biocomercio Sostenible"></div>
       </div>
     </div>`;
@@ -439,7 +439,7 @@
   .barra text { font-size: 8px; fill: #111; }
   .fuentes { font-size: 7.4px; color: #444; line-height: 1.35; margin-top: 7px; }
   .pie { position: absolute; left: 22px; right: 22px; bottom: 6px; height: 74px; border-top: 2px solid ${ORO}; display: flex; align-items: center; justify-content: space-between; }
-  .l-inst { height: 56px; }
+  .l-inst { height: 60px; }
   .l-col { display: flex; align-items: center; gap: 12px; color: #3e6b2f; font-size: 15px; }
   .l-col img { height: 50px; }
   .aviso-p { text-align: center; padding: 120px 30px; color: #5b665a; font-size: 15px; }
@@ -501,7 +501,7 @@
       carpeta ? capa(ruta('veredas')).catch(() => null) : null,
       carpeta ? capa(ruta('rios')).catch(() => null) : null,
       carpeta ? capa(ruta('vias')).catch(() => null) : null,
-      aDataURL(base + 'img/logo-cbs-horizontal.png'), aDataURL(base + 'img/logos-instituciones.jpg')]);
+      aDataURL(base + 'img/logo-cbs-horizontal.png'), aDataURL(base + 'img/logo-humboldt.jpg')]);
 
     const conGeom = (x) => (x || []).filter((e) => e.geojson);
     const lotes = conGeom(d.lotes), lotesP = conGeom(d.lotesProp);
@@ -537,7 +537,7 @@
 
     const nomVereda = p.vereda || (verSel && verSel.properties.nombre) || '';
     const sub = [`Departamento del ${nomDpto}`, `Municipio de ${p.municipio || '—'}`, nomVereda ? (/^vereda/i.test(nomVereda) ? nomVereda : 'Vereda ' + nomVereda) : null,
-      `Código ${p.cod_predio}`, p.area_sig_ha != null ? `${num(p.area_sig_ha, 2)} ha` : null, 'Planificación Predial Sostenible (ZAP II)'].filter(Boolean).join('  ·  ');
+      `Código ${p.cod_predio}`, p.cod_humboldt ? `Código Humboldt ${p.cod_humboldt}` : null, p.area_sig_ha != null ? `${num(p.area_sig_ha, 2)} ha` : null, 'PPS · ZAP II'].filter(Boolean).join('  ·  ');
     const nomArch = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^A-Za-z0-9_-]+/g, '_');
     const html = pags.map((pg) => plancha({ v, ref, titulo: pg.titulo, sub, predio: p, lotes: pg.lotes, elementos: pg.elementos,
       colorDe: d.colorDe, colorEl: d.colorElemento || (() => '#1e88e5'), prefijo: pg.prefijo, logos: { cbs, inst }, tecnico: d.tecnico, nomDpto, cajaPredio: v.ll })
