@@ -862,3 +862,6 @@ textarea::placeholder { color: #9aa596; font-style: italic; opacity: 1; }
 .acuerdo-cons { margin: .6rem 0 .2rem; padding: .5rem .6rem; background: #f4f8f1; border-radius: 6px; }
 .acuerdo-cons p { margin: 0 0 .35rem; }
 .acuerdo-opciones { display: flex; gap: .4rem; flex-wrap: wrap; }
+
+/* Documentos del plan predial (Excel del predio y mapas) */
+.tarjeta-docs .docs-botones { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 6px; }
