@@ -315,15 +315,19 @@
       s += `<path d="${ruta(f.geometry)}" fill="${f === ref.verSel ? '#dfe9cf' : 'none'}" stroke="#c9c4b5" stroke-width=".5" fill-rule="evenodd"/>`;
     });
     s += `<path d="${ruta(ref.mpioSel.geometry)}" fill="none" stroke="#111" stroke-width="1.8" fill-rule="evenodd"/>`;
-    // Vecinos con su nombre, como en el atlas
+    // Vecinos con su nombre, como en el atlas (sin que los nombres se monten entre sí)
+    const puestos = [];
     ref.mpios.forEach((f) => {
       if (f === ref.mpioSel) return;
       const pr = f.properties || {};
       if (pr.lx == null) return;
       let [x, y] = P(pr.lx, pr.ly);
       if (x < -60 || x > w + 60 || y < -20 || y > h + 20) return;
-      x = Math.max(34, Math.min(w - 34, x)); y = Math.max(12, Math.min(h - 6, y));
-      s += halo(x, y, String(pr.nombre || '').toUpperCase(), 'r-vecino');
+      const t = String(pr.nombre || '').toUpperCase(), mw = t.length * 2.6 + 3;
+      x = Math.max(mw, Math.min(w - mw, x)); y = Math.max(10, Math.min(h - 5, y));
+      if (puestos.some(([px, py, pw]) => Math.abs(px - x) < pw + mw && Math.abs(py - y) < 10)) return;
+      puestos.push([x, y, mw]);
+      s += halo(x, y, t, 'r-vecino');
     });
     // Extensión de la plancha y punto del predio
     const [x0, y0] = P(cajaPredio[0], cajaPredio[3]), [x1, y1] = P(cajaPredio[2], cajaPredio[1]);
@@ -373,7 +377,8 @@
       .concat([item('<i class="s-num">8</i>', 'Número de lote')]);
     // Alto de los mapas de localización según lo que ocupe la leyenda (la columna no puede pisar los logos)
     const altoLey = lista.reduce((t, [u]) => t + (nombreUso(u)[1] ? 24 : 14.5), 0) + (hueco ? 14.5 : 0) + Math.ceil(otros.length / 2) * 15.5;
-    const altoMini = Math.max(62, Math.min(104, Math.floor((612 - 290 - altoLey) / 2)));
+    const altoMini = Math.max(80, Math.min(150, Math.floor(612 - 270 - altoLey)));
+    const anchoMini = Math.floor((COL.w - 8) / 2) - 2;
     const leyenda = `<div class="ley-cab"><span>Leyenda – usos del predio</span><span>Área total: ${num(total, 2, true)} ha</span></div>
       <div class="lus">${filasUso}</div>
       <div class="ley-sub">Otros elementos del mapa</div>
@@ -411,10 +416,13 @@
         </svg>
       </div>
       <div class="col" style="left:${COL.x}px;width:${COL.w}px">
-        <div class="pan-t">Localización en el ${esc(nomDpto)}</div>
-        <div class="pan-m">${ref.mpios.length ? insetDpto(ref, COL.w - 2, altoMini) : '<p class="sin-capa">Sin cartografía de referencia.</p>'}</div>
-        <div class="pan-t">Municipio de ${esc(p.municipio || '—')}</div>
-        <div class="pan-m">${insetMpio(ref, COL.w - 2, altoMini, cajaPredio)}</div>
+        <div class="pan-t">Localización</div>
+        <div class="ubic2">
+          <div><div class="pan-m">${ref.mpios.length ? insetDpto(ref, anchoMini, altoMini) : '<p class="sin-capa">Sin cartografía de referencia.</p>'}</div>
+            <div class="pan-c">Departamento del ${esc(nomDpto)}</div></div>
+          <div><div class="pan-m">${insetMpio(ref, anchoMini, altoMini, cajaPredio)}</div>
+            <div class="pan-c">Municipio de ${esc(p.municipio || '—')}</div></div>
+        </div>
         ${leyenda}
         <div class="ne">
           <div class="norte"><svg width="40" height="58" viewBox="-20 -30 40 58">
@@ -464,8 +472,11 @@
     padding: 5px 8px 4px; border-bottom: 2.5px solid ${ORO}; }
   .pan-m { border: 1px solid #555; margin: 4px 0 9px; background: #fff; }
   .pan-m svg { display: block; }
+  .ubic2 { display: flex; gap: 8px; margin-bottom: 8px; }
+  .ubic2 .pan-m { margin: 4px 0 2px; }
+  .pan-c { font-size: 8.8px; font-weight: 700; color: #333; text-align: center; }
   .r-mini { font-size: 8.5px; fill: #222; paint-order: stroke; stroke: #fff; stroke-width: 2.5px; }
-  .r-vecino { font-size: 8.5px; font-weight: 700; fill: #555; paint-order: stroke; stroke: #fff; stroke-width: 2.5px; }
+  .r-vecino { font-size: 7px; font-weight: 700; fill: #555; paint-order: stroke; stroke: #fff; stroke-width: 2.5px; }
   .sin-capa { font-size: 11px; color: #5b665a; padding: 34px 6px; text-align: center; margin: 0; }
   .ley-cab { display: flex; justify-content: space-between; background: ${VERDE}; color: #fff; font-size: 10.5px; font-weight: 700; padding: 5px 8px 4px;
     border-bottom: 2.5px solid ${ORO}; text-transform: uppercase; letter-spacing: .02em; }
