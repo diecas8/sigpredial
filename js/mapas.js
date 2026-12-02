@@ -360,7 +360,7 @@
     const lista = Object.entries(usos).sort((a, b) => (a[1].natural - b[1].natural) || (b[1].ha - a[1].ha));
     const total = Number(p.area_sig_ha) || lista.reduce((t, [, x]) => t + x.ha, 0);
     const suma = lista.reduce((t, [, x]) => t + x.ha, 0);
-    const hueco = total - suma >= 0.005 ? total - suma : 0;
+    const hueco = total - suma >= 0.01 ? total - suma : 0;
     // Si los lotes suman más que el predio (no debería pasar), no se fuerza el cuadre
     const rep = repartir(lista.map(([, x]) => x.ha).concat(hueco ? [hueco] : []), suma - total > 0.02 ? suma : total);
     const filaUso = ([u, x], i) => {
