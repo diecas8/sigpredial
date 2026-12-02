@@ -350,7 +350,8 @@
     const total = Number(p.area_sig_ha) || lista.reduce((t, [, x]) => t + x.ha, 0);
     const suma = lista.reduce((t, [, x]) => t + x.ha, 0);
     const hueco = total - suma >= 0.005 ? total - suma : 0;
-    const rep = repartir(lista.map(([, x]) => x.ha).concat(hueco ? [hueco] : []), total);
+    // Si los lotes suman más que el predio (no debería pasar), no se fuerza el cuadre
+    const rep = repartir(lista.map(([, x]) => x.ha).concat(hueco ? [hueco] : []), suma - total > 0.02 ? suma : total);
     const filaUso = ([u, x], i) => {
       const [nom, desc] = nombreUso(u);
       const fondo = x.rastrojo ? `background:repeating-linear-gradient(45deg, ${x.col} 0 3px, #3f5f2a 3px 4.5px)` : `background:${x.col};opacity:.85`;
@@ -370,6 +371,9 @@
       .concat(ref.verSel ? [item(caja('border:1px solid #7d796c;background:#fff'), 'Vereda del predio')] : [])
       .concat((ref.veredasVista || []).length > (ref.verSel ? 1 : 0) ? [item(`<i class="s-caja rayado"></i>`, 'Vereda vecina')] : [])
       .concat([item('<i class="s-num">8</i>', 'Número de lote')]);
+    // Alto de los mapas de localización según lo que ocupe la leyenda (la columna no puede pisar los logos)
+    const altoLey = lista.reduce((t, [u]) => t + (nombreUso(u)[1] ? 24 : 14.5), 0) + (hueco ? 14.5 : 0) + Math.ceil(otros.length / 2) * 15.5;
+    const altoMini = Math.max(62, Math.min(104, Math.floor((612 - 290 - altoLey) / 2)));
     const leyenda = `<div class="ley-cab"><span>Leyenda – usos del predio</span><span>Área total: ${num(total, 2, true)} ha</span></div>
       <div class="lus">${filasUso}</div>
       <div class="ley-sub">Otros elementos del mapa</div>
@@ -408,9 +412,9 @@
       </div>
       <div class="col" style="left:${COL.x}px;width:${COL.w}px">
         <div class="pan-t">Localización en el ${esc(nomDpto)}</div>
-        <div class="pan-m">${ref.mpios.length ? insetDpto(ref, COL.w - 2, 104) : '<p class="sin-capa">Sin cartografía de referencia.</p>'}</div>
+        <div class="pan-m">${ref.mpios.length ? insetDpto(ref, COL.w - 2, altoMini) : '<p class="sin-capa">Sin cartografía de referencia.</p>'}</div>
         <div class="pan-t">Municipio de ${esc(p.municipio || '—')}</div>
-        <div class="pan-m">${insetMpio(ref, COL.w - 2, 104, cajaPredio)}</div>
+        <div class="pan-m">${insetMpio(ref, COL.w - 2, altoMini, cajaPredio)}</div>
         ${leyenda}
         <div class="ne">
           <div class="norte"><svg width="40" height="58" viewBox="-20 -30 40 58">
@@ -518,6 +522,23 @@
     if (!window.html2canvas) await cargar('https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js');
     if (!window.jspdf) await cargar('https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js');
   }
+  // Si la columna derecha no cabe sobre los logos, se reduce un poco para que nunca se monte
+  function ajustarColumnas() {
+    document.querySelectorAll('.pagina').forEach(function (pg) {
+      var col = pg.querySelector('.col'), pie = pg.querySelector('.pie');
+      if (!col || !pie) return;
+      var w = Number(col.dataset.ancho || (col.dataset.ancho = col.offsetWidth));
+      col.style.transform = ''; col.style.width = w + 'px';
+      var lim = pie.offsetTop - 8, alto = col.offsetHeight;
+      if (col.offsetTop + alto > lim) {
+        var k = (lim - col.offsetTop) / alto;
+        col.style.transformOrigin = 'top left'; col.style.transform = 'scale(' + k.toFixed(3) + ')'; col.style.width = (w / k).toFixed(1) + 'px';
+      }
+    });
+  }
+  ajustarColumnas();
+  window.addEventListener('load', ajustarColumnas);
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(ajustarColumnas);
   function lienzo(pag) { return html2canvas(pag, { scale: 2.5, backgroundColor: '#ffffff' }); }
   function estado(t) { document.getElementById('estado').textContent = t || ''; }
   async function descargarPDF(b) {
