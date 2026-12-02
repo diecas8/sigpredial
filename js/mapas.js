@@ -24,7 +24,7 @@
 
   // ---------------- Plancha A4 horizontal a 96 ppp (297 × 210 mm) ----------------
   const PW = 1123, PH = 794;
-  const MAPA = { x: 52, y: 106, w: 716, h: 574 };          // mapa principal
+  const MAPA = { x: 52, y: 118, w: 716, h: 562 };          // mapa principal
   const COL = { x: 800, w: 300 };                          // columna derecha
   const MM_POR_PX = 297 / PW;
   const VERDE = '#1f3a2b', ORO = '#c9a93a';
@@ -199,9 +199,14 @@
   }
 
   const esRastrojo = (l) => /rastrojo/i.test(l.cultivo || '');
-  const RAYADO_R = '<pattern id="rayR" patternUnits="userSpaceOnUse" width="7" height="7" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="7" stroke="#3f5f2a" stroke-width="1.6" stroke-opacity=".75"/></pattern>';
+  const RAYADO_R = '<pattern id="rayR" patternUnits="userSpaceOnUse" width="7" height="7" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="7" stroke="#4f7a2a" stroke-width="2"/></pattern>';
+  // Colores de la propuesta de leyenda del equipo para los usos más comunes (los demás, los del portal)
+  const PALETA = { 'Pastos y forrajes': '#d9cf5a', 'Piscicultura': '#35b6c4', 'Agricultura campesina (patio productivo)': '#d9826a',
+    'Bosque / forestal': '#2e6b2f', 'Bosque de galería': '#16401c', 'Rastrojo (regeneración natural)': '#9cc56b', 'Humedal': '#3d6fc4' };
+  const NATURAL = ['Conservación', 'Forestal', 'Descanso'];
   // Nombre corto y explicación sencilla del uso para la leyenda
-  const DESC_USO = { 'Bosque de galería': 'monte a la orilla de quebradas y caños', 'Rastrojo (regeneración natural)': ['Rastrojo', 'monte que se está recuperando solo'],
+  const DESC_USO = { 'Bosque de galería': 'monte a la orilla de quebradas y caños', 'Bosque / forestal': ['Bosque', ''],
+    'Piscicultura': ['Piscicultura (estanques)', ''], 'Rastrojo (regeneración natural)': ['Rastrojo', 'monte que se está recuperando solo'],
     'Agricultura campesina (patio productivo)': ['Patio productivo', 'agricultura campesina'], 'Humedal': 'zona que se encharca o inunda' };
   function nombreUso(u) {
     const d = DESC_USO[u];
@@ -349,8 +354,10 @@
     // Leyenda: cada uso con su color, los lotes donde está y el área (las áreas suman exacto el área del predio)
     const usos = {};
     lotes.forEach((l) => { if (!l.geojson) return; const k = l.cultivo || 'Sin uso definido';
-      const u = usos[k] = usos[k] || { col: colorDe(l), ha: 0, nums: [], rastrojo: esRastrojo(l) }; u.ha += area(l); u.nums.push(l.num_lote); });
-    const lista = Object.entries(usos).sort((a, b) => b[1].ha - a[1].ha);
+      const u = usos[k] = usos[k] || { col: colorDe(l), ha: 0, nums: [], rastrojo: esRastrojo(l), galeria: /galer/i.test(k),
+        natural: NATURAL.includes(l.tipo_cobertura) || /bosque|rastrojo|humedal|sabana natural \(herbazal\)/i.test(k) }; u.ha += area(l); u.nums.push(l.num_lote); });
+    // Primero los usos productivos y después las coberturas naturales, cada grupo de mayor a menor área
+    const lista = Object.entries(usos).sort((a, b) => (a[1].natural - b[1].natural) || (b[1].ha - a[1].ha));
     const total = Number(p.area_sig_ha) || lista.reduce((t, [, x]) => t + x.ha, 0);
     const suma = lista.reduce((t, [, x]) => t + x.ha, 0);
     const hueco = total - suma >= 0.005 ? total - suma : 0;
@@ -358,8 +365,10 @@
     const rep = repartir(lista.map(([, x]) => x.ha).concat(hueco ? [hueco] : []), suma - total > 0.02 ? suma : total);
     const filaUso = ([u, x], i) => {
       const [nom, desc] = nombreUso(u);
-      const fondo = x.rastrojo ? `background:repeating-linear-gradient(45deg, ${x.col} 0 3px, #3f5f2a 3px 4.5px)` : `background:${x.col};opacity:.85`;
-      return `<div class="lu"><i class="s-caja" style="${fondo}"></i><div class="lu-t"><b>${esc(nom)}</b> <span>(lote${x.nums.length > 1 ? 's' : ''} ${listaNum(x.nums)})</span>${desc ? `<small>${esc(desc)}</small>` : ''}</div><em>${num(rep[i], 2, true)} ha</em></div>`;
+      const fondo = x.rastrojo ? `background:repeating-linear-gradient(45deg, ${x.col} 0 3px, #4f7a2a 3px 4.5px)`
+        : `background:${x.col}${x.galeria ? ';border:1.6px solid #000' : ''}`;
+      const salto = i > 0 && x.natural && !lista[i - 1][1].natural ? ' lu-grupo' : '';
+      return `<div class="lu${salto}"><i class="s-caja" style="${fondo}"></i><div class="lu-t"><b>${esc(nom)}</b> <span>(lote${x.nums.length > 1 ? 's' : ''} ${listaNum(x.nums)})</span>${desc ? `<small>${esc(desc)}</small>` : ''}</div><em>${num(rep[i], 2, true)} ha</em></div>`;
     };
     const filasUso = lista.map(filaUso).join('') + (hueco ? `<div class="lu"><i class="s-caja" style="background:#fff;border:1px dashed #999"></i><div class="lu-t"><b>Área sin lote</b></div><em>${num(rep[rep.length - 1], 2, true)} ha</em></div>` : '');
     const els = {};
@@ -377,9 +386,10 @@
       .concat([item('<i class="s-num">8</i>', 'Número de lote')]);
     // Alto de los mapas de localización según lo que ocupe la leyenda (la columna no puede pisar los logos)
     const altoLey = lista.reduce((t, [u]) => t + (nombreUso(u)[1] ? 24 : 14.5), 0) + (hueco ? 14.5 : 0) + Math.ceil(otros.length / 2) * 15.5;
-    const altoMini = Math.max(80, Math.min(150, Math.floor(612 - 270 - altoLey)));
+    const altoMini = Math.max(80, Math.min(150, Math.floor(600 - 285 - altoLey)));
     const anchoMini = Math.floor((COL.w - 8) / 2) - 2;
     const leyenda = `<div class="ley-cab"><span>Leyenda – usos del predio</span><span>Área total: ${num(total, 2, true)} ha</span></div>
+      <div class="lu-col"><span>Uso y lotes donde está</span><span>Área</span></div>
       <div class="lus">${filasUso}</div>
       <div class="ley-sub">Otros elementos del mapa</div>
       <div class="cvs">${otros.join('')}</div>`;
@@ -402,6 +412,7 @@
 
     return `<div class="pagina">
       <div class="cab">
+        <div class="cab-p">Plan de Zonificación Ambiental</div>
         <div class="cab-t">${esc(titulo)} – ${esc(String(p.nombre || p.cod_predio || '').toUpperCase())}</div>
         <div class="cab-s">${esc(sub)}</div>
         <img class="cab-logo" src="${esc(logos.zap)}" alt="ZAP · Zonificación Ambiental Participativa"></div>
@@ -437,8 +448,8 @@
           ${tecnico ? 'Elaboró: ' + esc(tecnico) + '<br>' : ''}Corporación Biocomercio Sostenible · ${esc(mes)}</div>
       </div>
       <div class="pie">
+        <img class="l-cbs" src="${esc(logos.cbs)}" alt="Corporación Biocomercio Sostenible">
         <img class="l-inst" src="${esc(logos.inst)}" alt="Fondo para la Vida y la Biodiversidad · Ministerio de Ambiente · Instituto Humboldt">
-        <div class="l-col"><div>En colaboración con</div><img src="${esc(logos.cbs)}" alt="Corporación Biocomercio Sostenible"></div>
       </div>
     </div>`;
   }
@@ -455,9 +466,10 @@
   .barra-acc .estado { color: #fff; font-size: 13px; }
   .pagina { position: relative; width: ${PW}px; height: ${PH}px; margin: 14px auto; background: #fff; box-shadow: 0 2px 14px rgba(0,0,0,.18); overflow: hidden;
     border: 2px solid ${VERDE}; }
-  .cab { position: absolute; left: 0; top: 0; width: 100%; height: 70px; background: ${VERDE}; border-bottom: 5px solid ${ORO}; padding: 12px 22px 0; color: #fff; }
+  .cab { position: absolute; left: 0; top: 0; width: 100%; height: 84px; background: ${VERDE}; border-bottom: 5px solid ${ORO}; padding: 8px 22px 0; color: #fff; }
   .cab { padding-right: 200px; }
-  .cab-logo { position: absolute; right: 18px; top: 9px; height: 52px; }
+  .cab-logo { position: absolute; right: 18px; top: 12px; height: 58px; }
+  .cab-p { font-size: 13px; font-weight: 700; color: #9cc56b; margin-bottom: 3px; }
   .cab-t { font-size: 23px; font-weight: 700; letter-spacing: .01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .cab-s { font-size: 11.5px; color: #dfe8d8; margin-top: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .marco { position: absolute; left: -2px; top: -2px; }
@@ -467,7 +479,7 @@
   .mapa svg { display: block; }
   .r-vereda { font-size: 10px; font-weight: 700; fill: #6f6b5f; letter-spacing: .06em; paint-order: stroke; stroke: #fff; stroke-width: 3px; }
   .r-lote { font-size: 10px; font-weight: 700; fill: #111; }
-  .col { position: absolute; top: 96px; }
+  .col { position: absolute; top: 108px; }
   .pan-t { background: ${VERDE}; color: #fff; font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .03em;
     padding: 5px 8px 4px; border-bottom: 2.5px solid ${ORO}; }
   .pan-m { border: 1px solid #555; margin: 4px 0 9px; background: #fff; }
@@ -484,6 +496,8 @@
   .lus { margin: 5px 0 4px; }
   .lu { display: flex; align-items: flex-start; gap: 6px; font-size: 9.5px; line-height: 1.2; padding: 1.5px 0; }
   .lu .s-caja { margin-top: 1px; border: .8px solid #555; }
+  .lu-grupo { margin-top: 6px; }
+  .lu-col { display: flex; justify-content: space-between; font-size: 8px; color: #777; margin: 4px 0 0; padding-left: 24px; }
   .lu-t { flex: 1; min-width: 0; }
   .lu-t span { color: #666; }
   .lu-t small { display: block; color: #666; font-size: 8.3px; }
@@ -509,7 +523,8 @@
   .fuentes { font-size: 7.4px; color: #444; line-height: 1.35; margin-top: 7px; }
   .pie { position: absolute; left: 22px; right: 22px; bottom: 6px; height: 74px; border-top: 2px solid ${ORO}; display: flex; align-items: center; justify-content: space-between; }
   .pie { justify-content: space-between; padding: 0 10px; }
-  .l-inst { height: 68px; }
+  .l-inst { height: 66px; }
+  .l-cbs { height: 50px; }
   .l-col { display: flex; align-items: center; gap: 12px; color: #3e6b2f; font-size: 15px; }
   .l-col img { height: 50px; }
   .aviso-p { text-align: center; padding: 120px 30px; color: #5b665a; font-size: 15px; }
@@ -595,9 +610,9 @@
     const elementos = conGeom(d.elementos), elementosP = conGeom(d.elementosProp);
     if (!p.geojson && !lotes.length && !lotesP.length) return { pags: [], aviso: 'El predio aún no tiene límite ni lotes dibujados: no hay qué mapear.' };
     const pags = [];
-    if (d.cual !== 'futuro') pags.push({ id: 'actual', titulo: 'MAPA DE LA FINCA HOY', lotes, elementos, prefijo: 'L' });
+    if (d.cual !== 'futuro') pags.push({ id: 'actual', titulo: 'MAPA ACTUAL DEL PREDIO', lotes, elementos, prefijo: 'L' });
     if (d.cual !== 'actual' && (lotesP.length || elementosP.length)) {
-      pags.push({ id: 'futuro', titulo: 'MAPA DE LA FINCA SOÑADA', lotes: lotesP, elementos: elementosP, prefijo: 'P' });
+      pags.push({ id: 'futuro', titulo: 'MAPA FUTURO DEL PREDIO', lotes: lotesP, elementos: elementosP, prefijo: 'P' });
     }
     if (!pags.length) return { pags: [], aviso: 'El predio aún no tiene finca soñada dibujada.' };
 
@@ -624,10 +639,10 @@
 
     const nomVereda = p.vereda || (verSel && verSel.properties.nombre) || '';
     const sub = [`Departamento del ${nomDpto}`, `Municipio de ${p.municipio || '—'}`, nomVereda ? (/^vereda/i.test(nomVereda) ? nomVereda : 'Vereda ' + nomVereda) : null,
-      `Código ${p.cod_predio}`, p.cod_humboldt ? `Código Humboldt ${p.cod_humboldt}` : null, p.area_sig_ha != null ? `${num(p.area_sig_ha, 2, true)} ha` : null, 'PPS · ZAP II'].filter(Boolean).join('  ·  ');
+      `Código ${p.cod_predio}`, p.cod_humboldt ? `Código Humboldt ${p.cod_humboldt}` : null, p.area_sig_ha != null ? `${num(p.area_sig_ha, 2, true)} ha` : null].filter(Boolean).join('  ·  ');
     const nomArch = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^A-Za-z0-9_-]+/g, '_');
     const html = pags.map((pg) => plancha({ v, ref, titulo: pg.titulo, sub, predio: p, lotes: pg.lotes, elementos: pg.elementos,
-      colorDe: d.colorDe, colorEl: d.colorElemento || (() => '#1e88e5'), prefijo: pg.prefijo, logos: { zap, inst, cbs }, tecnico: d.tecnico, nomDpto, cajaPredio: v.ll })
+      colorDe: (l) => PALETA[l.cultivo] || d.colorDe(l), colorEl: d.colorElemento || (() => '#1e88e5'), prefijo: pg.prefijo, logos: { zap, inst, cbs }, tecnico: d.tecnico, nomDpto, cajaPredio: v.ll })
       .replace('<div class="pagina">', `<div class="pagina" data-archivo="Mapa_${pg.id === 'actual' ? 'finca_hoy' : 'finca_sonada'}_${nomArch(p.cod_predio)}">`));
     return { pags, html, archivo: 'Mapas_' + nomArch(p.cod_predio) };
   }
