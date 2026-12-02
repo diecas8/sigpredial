@@ -5000,12 +5000,19 @@
         'Otros usos': [usosDe('Otros usos')]
       };
       const tLotes = lotesH.reduce((t, l) => t + area(l), 0);
-      const sinLote = aPredio - tLotes;
+      const sinLote = aPredio - tLotes >= 0.005 ? aPredio - tLotes : 0;
+      // Áreas redondeadas a 2 decimales que suman exacto el área del predio (igual que en los mapas)
+      const k100 = Math.round(aPredio * 100), crudos = CATS.map((c) => porCat[c].ha).concat([sinLote]);
+      const base = crudos.map((v) => Math.floor(v * 100)), resto = k100 - base.reduce((x, y) => x + y, 0);
+      crudos.map((v, i) => [v * 100 - Math.floor(v * 100), i]).sort((x, y) => y[0] - x[0])
+        .slice(0, Math.max(0, resto)).forEach(([, i]) => { base[i] += 1; });
+      const haRep = base.map((b) => b / 100);
+      const pctRep = (x) => (aPredio > 0 ? Number((100 * x / aPredio).toFixed(1)) : null);
       hoja('Tabla 1 Usos', [28, 13, 15, 75], encabezado('Tabla 1. Principales usos del suelo', 'Filas del formato. Las hectáreas salen de los lotes de hoy dibujados; la última columna mezcla los usos del mapa y lo que dijo la familia en la Visita 1.')
         .concat([{ tipo: 'cab', c: ['Uso actual del suelo', 'Área (ha)', 'Porcentaje (%)', 'Actividad o características principales'] }],
-          CATS.map((c) => ({ c: [c, ha(porCat[c].ha) || 0, pct(porCat[c].ha) || 0, caracteristica[c].filter(Boolean).join('\n') || (porCat[c].ha ? null : 'No hay en el predio')], fmt: { 1: '0.00', 2: '0.0' } })),
-          sinLote > 0.01 ? [{ c: ['Área sin lote dibujado', ha(sinLote), pct(sinLote), COMPLETAR('dibujar o asignar uso a esta área')], fmt: { 1: '0.00', 2: '0.0' } }] : [],
-          [{ tipo: 'total', c: ['Área total de la finca', ha(aPredio), 100, '100 % de la superficie del predio'], fmt: { 1: '0.00', 2: '0.0' } }]));
+          CATS.map((c, i) => ({ c: [c, haRep[i], pctRep(haRep[i]) || 0, caracteristica[c].filter(Boolean).join('\n') || (porCat[c].ha ? null : 'No hay en el predio')], fmt: { 1: '0.00', 2: '0.0' } })),
+          sinLote ? [{ c: ['Área sin lote dibujado', haRep[CATS.length], pctRep(haRep[CATS.length]), COMPLETAR('dibujar o asignar uso a esta área')], fmt: { 1: '0.00', 2: '0.0' } }] : [],
+          [{ tipo: 'total', c: ['Área total de la finca', ha(aPredio), 100, 'Las áreas de la tabla suman exacto el área del predio'], fmt: { 1: '0.00', 2: '0.0' } }]));
 
       // ---- Tabla 2. Determinantes y restricciones
       const franja = posib.filter((x) => x.clave === 'franja').reduce((t, x) => t + Number(x.area_ha || 0), 0);
