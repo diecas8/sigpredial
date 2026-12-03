@@ -562,6 +562,7 @@
           return a;
         };
         boton('⌖', 'Mi ubicación', () => map.locate({ setView: true, maxZoom: 17 }));
+        boton(ICO_XY, 'Ir a coordenadas: ubicar un punto y ver en qué sitio queda', abrirCoordenadas);
         boton(ICO_REGLA, 'Medir distancia', () => medir('linea'));
         boton(ICO_AREA, 'Medir área', () => medir('area'));
         boton(ICO_ARCHIVO, 'Cargar archivo (Shapefile .zip, KML/KMZ, GeoJSON, GPX)', () => $('#archivoLocal').click());
@@ -1075,7 +1076,8 @@
       const b = e.target.closest('[data-campo-mas]');
       if (!b) return;
       $('#campoMas').hidden = true;
-      if (b.dataset.campoMas === 'completa') activarCampo(false, true);
+      if (b.dataset.campoMas === 'coordenadas') abrirCoordenadas();
+      else if (b.dataset.campoMas === 'completa') activarCampo(false, true);
       else if (b.dataset.campoMas === 'salir') $('#btnSalir').click();
     });
     $('#campoCerrarHoja').addEventListener('click', () => { CM.hoja = false; actualizarCampo(); });
@@ -1088,6 +1090,7 @@
   const ICO_REGLA = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M3 17 17 3l4 4L7 21z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M7 13l2 2M10 10l2 2M13 7l2 2" stroke="currentColor" stroke-width="2"/></svg>';
   const ICO_AREA = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 7l7-4 9 5-3 12H6z" fill="currentColor" fill-opacity=".2" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>';
   const ICO_ARCHIVO = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M3 6h7l2 2h9v11H3z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M12 11v6M9 14l3-3 3 3" stroke="currentColor" stroke-width="2" fill="none"/></svg>';
+  const ICO_XY = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 21s-6-5.4-6-10a6 6 0 0 1 12 0c0 4.6-6 10-6 10z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10 9l4 4M14 9l-4 4" stroke="currentColor" stroke-width="2"/></svg>';
   const ICO_COMPLETO = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" fill="none" stroke="currentColor" stroke-width="2"/></svg>';
 
   // Colores por cultivo o cobertura
@@ -1854,6 +1857,218 @@
     if (!window.proj4) return;
     Object.entries(SRC_COLOMBIA).forEach(([cod, [, def]]) => window.proj4.defs('EPSG:' + cod, def));
     window.proj4.defs('EPSG:4686', '+proj=longlat +ellps=GRS80 +towgs84=0,0,0,0,0,0,0 +no_defs');
+  }
+
+  // ======================================================================
+  //  IR A COORDENADAS: el usuario escribe una coordenada (grados decimales,
+  //  grados-minutos-segundos o planas MAGNA) y el mapa la ubica y dice en qué
+  //  departamento, municipio, vereda, predio y lote queda. Todo se calcula en el
+  //  navegador con las capas de referencia; no se guarda nada.
+  // ======================================================================
+  const XY = { capa: null, limites: {}, sistema: 'auto' };
+
+  function abrirCoordenadas() {
+    if (S.modoGeom) { aviso('Termine primero el dibujo o la medición en curso.', 'alerta'); return; }
+    const ops = [['auto', 'Detectar automáticamente'], ['geo', 'Geográficas (grados)']]
+      .concat(Object.entries(SRC_COLOMBIA).map(([c, [n]]) => [c, `${n} (EPSG:${c})`]));
+    barra(`<b>Ir a coordenadas</b> · escriba latitud y longitud o Este y Norte.<br>
+      <span class="xy-form"><select id="xySistema" aria-label="Sistema de coordenadas">${ops.map(([v, t]) =>
+        `<option value="${v}"${v === XY.sistema ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select>
+      <input id="xyTexto" type="text" inputmode="text" autocomplete="off" aria-label="Coordenadas"
+        placeholder="Ej.: 1.5398, -75.3343 · 1°32'23&quot; N 75°20'04&quot; O · 4876543 1912345"></span>
+      <span id="xyMsg" class="xy-msg"></span>`, [
+      ['Ubicar', ubicarCoordenadas, 'btn-primario'],
+      ['Borrar marca', () => { if (XY.capa) XY.capa.clearLayers(); $('#xyMsg').textContent = ''; }],
+      ['Cerrar', cerrarBarra]
+    ]);
+    const t = $('#xyTexto');
+    t.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); ubicarCoordenadas(); } });
+    $('#xySistema').addEventListener('change', (e) => { XY.sistema = e.target.value; });
+    setTimeout(() => t.focus(), 50);
+  }
+
+  // Número escrito a la colombiana o a la inglesa: 4.876.543,21 · 4876543.21 · 1,5398
+  function numeroXY(t) {
+    t = String(t).trim();
+    if (/^-?\d{1,3}(\.\d{3})+(,\d+)?$/.test(t)) t = t.replace(/\./g, '').replace(',', '.');
+    else if (/^-?\d{1,3}(,\d{3})+(\.\d+)?$/.test(t)) t = t.replace(/,/g, '');
+    else t = t.replace(',', '.');
+    const n = Number(t);
+    return Number.isFinite(n) ? n : NaN;
+  }
+
+  // Separa el texto en dos coordenadas. Devuelve [{v, hem}] con hem = N/S/E/O o ''.
+  function leerCoordenadas(texto) {
+    let s = String(texto || '').toUpperCase().replace(/[º˚]/g, '°').replace(/[’′´`]/g, "'")
+      .replace(/[″“”]|''/g, '"').replace(/\bW\b|(?<=[\d°'"\s])W/g, 'O').trim();
+    if (!s) return null;
+    // Grados, minutos y segundos
+    if (/[°'"]/.test(s) || /\d\s*[NSEO]\b/.test(s) && /\d+\s+\d+/.test(s)) {
+      const re = /([NSEO])?\s*(-?\d+(?:[.,]\d+)?)\s*[°\s]\s*(?:(\d+(?:[.,]\d+)?)\s*['\s]\s*)?(?:(\d+(?:[.,]\d+)?)\s*"?\s*)?([NSEO])?/g;
+      const out = []; let m;
+      while ((m = re.exec(s)) && out.length < 2) {
+        if (m[0].trim() === '') { re.lastIndex++; continue; }
+        const g = numeroXY(m[2]), mi = m[3] ? numeroXY(m[3]) : 0, se = m[4] ? numeroXY(m[4]) : 0;
+        if ([g, mi, se].some(Number.isNaN) || mi >= 60 || se >= 60) return null;
+        const v = Math.sign(g || 1) * (Math.abs(g) + mi / 60 + se / 3600);
+        out.push({ v, hem: m[1] || m[5] || '' });
+      }
+      return out.length === 2 ? out : null;
+    }
+    // Números sueltos, con letras de hemisferio opcionales
+    s = s.replace(/([NSEO])/g, ' $1 ').replace(/;/g, ' ').replace(/,\s+/g, ' ').trim();
+    let partes = s.split(/\s+/);
+    if (partes.length === 1 && partes[0].split(',').length === 2) partes = partes[0].split(',');
+    const out = []; let pend = '';
+    for (const p of partes) {
+      if (/^[NSEO]$/.test(p)) { if (out.length && !out[out.length - 1].hem && !pend) out[out.length - 1].hem = p; else pend = p; continue; }
+      const v = numeroXY(p);
+      if (Number.isNaN(v)) return null;
+      out.push({ v, hem: pend }); pend = '';
+    }
+    return out.length === 2 ? out : null;
+  }
+
+  // Convierte lo escrito a [lat, lon]. Devuelve { lat, lon, nota } o lanza un error claro.
+  function interpretarCoordenadas(texto, sistema) {
+    const c = leerCoordenadas(texto);
+    if (!c) throw new Error('No entendí las coordenadas. Escriba dos valores, por ejemplo 1.5398, -75.3343.');
+    const grandes = Math.abs(c[0].v) > 1000 || Math.abs(c[1].v) > 1000;
+    let sis = sistema;
+    if (sis === 'auto') sis = !grandes ? 'geo' : (Math.max(c[0].v, c[1].v) > 3000000 ? '9377' : null);
+    if (!sis) throw new Error('Son coordenadas planas MAGNA por zonas. Elija el sistema en la lista (por ejemplo Bogotá, EPSG:3116).');
+    const notas = [];
+    if (sis === 'geo') {
+      if (grandes) throw new Error('Esos valores parecen coordenadas planas. Elija el sistema en la lista.');
+      let lat, lon;
+      const esLon = (x) => x.hem === 'E' || x.hem === 'O', esLat = (x) => x.hem === 'N' || x.hem === 'S';
+      if (esLon(c[0]) || esLat(c[1])) { lon = c[0]; lat = c[1]; }
+      else if (esLat(c[0]) || esLon(c[1])) { lat = c[0]; lon = c[1]; }
+      else if (Math.abs(c[0].v) > 20 && Math.abs(c[1].v) <= 20) { lon = c[0]; lat = c[1]; notas.push('Se tomó el primer valor como longitud.'); }
+      else { lat = c[0]; lon = c[1]; }
+      let la = lat.v, lo = lon.v;
+      if (lat.hem === 'S') la = -Math.abs(la);
+      if (lon.hem === 'O') lo = -Math.abs(lo);
+      if (lon.hem === 'E') lo = Math.abs(lo);
+      if (!lon.hem && lo > 60 && lo < 85) { lo = -lo; notas.push('La longitud se tomó al oeste (negativa).'); }
+      if (Math.abs(la) > 90 || Math.abs(lo) > 180) throw new Error('Latitud o longitud fuera de rango.');
+      return { lat: la, lon: lo, nota: notas.join(' ') };
+    }
+    if (!window.proj4) throw new Error('No se pudo cargar la librería de reproyección. Revise la conexión.');
+    definirSRC();
+    let este = c[0].v, norte = c[1].v;
+    if (sis === '9377' && este < norte && norte > 3000000) { [este, norte] = [norte, este]; notas.push('Se invirtió el orden: el primer valor parecía el Norte.'); }
+    const [lon, lat] = window.proj4('EPSG:' + sis, 'EPSG:4326').forward([este, norte]);
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) throw new Error('No se pudo convertir la coordenada.');
+    return { lat, lon, nota: notas.join(' '), sistema: sis };
+  }
+
+  // Punto en polígono (GeoJSON Polygon o MultiPolygon, con huecos)
+  function puntoEnGeom(lon, lat, g) {
+    if (!g) return false;
+    if (g.type === 'Feature') g = g.geometry;
+    if (g.type === 'FeatureCollection') return g.features.some((f) => puntoEnGeom(lon, lat, f));
+    const dentroAnillo = (r) => {
+      let d = false;
+      for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
+        const xi = r[i][0], yi = r[i][1], xj = r[j][0], yj = r[j][1];
+        if ((yi > lat) !== (yj > lat) && lon < (xj - xi) * (lat - yi) / (yj - yi) + xi) d = !d;
+      }
+      return d;
+    };
+    const poli = (p) => dentroAnillo(p[0]) && !p.slice(1).some(dentroAnillo);
+    if (g.type === 'Polygon') return poli(g.coordinates);
+    if (g.type === 'MultiPolygon') return g.coordinates.some(poli);
+    return false;
+  }
+
+  async function limitesXY(cfg) {
+    if (!XY.limites[cfg.archivo]) {
+      XY.limites[cfg.archivo] = fetch(cfg.archivo).then((r) => { if (!r.ok) throw new Error(); return r.json(); })
+        .catch((e) => { delete XY.limites[cfg.archivo]; throw e; });
+    }
+    return XY.limites[cfg.archivo];
+  }
+
+  // Busca en qué sitio cae el punto: municipio, veredas, predio y lote
+  async function sitioDe(lat, lon) {
+    const r = { dpto: '', mpio: '', veredas: [], predio: null, cercano: null, lotes: [], sinCapas: false };
+    const refs = (C.CAPAS_REFERENCIA || []).filter((c) => c.tipo === 'municipio' || c.tipo === 'vereda');
+    for (const cfg of refs) {
+      let gj;
+      try { gj = await limitesXY(cfg); } catch (e) { r.sinCapas = true; continue; }
+      const f = gj.features.find((x) => puntoEnGeom(lon, lat, x.geometry));
+      if (!f) continue;
+      const pr = f.properties || {};
+      if (cfg.tipo === 'municipio') { r.mpio = pr.nombre || ''; r.dpto = NOMBRE_DPTO[cfg.dpto] || NOMBRE_DPTO[String(pr.cod_mpio || '').slice(0, 2)] || ''; }
+      else if (pr.nombre && !r.veredas.some((v) => v.nombre === pr.nombre)) r.veredas.push({ nombre: pr.nombre, capa: cfg.nombre });
+    }
+    const ll = L.latLng(lat, lon);
+    for (const p of (S.mapaPredios || [])) {
+      if (!p.geojson) continue;
+      if (puntoEnGeom(lon, lat, p.geojson)) { r.predio = p; break; }
+    }
+    if (!r.predio) {
+      let mejor = null;
+      for (const p of (S.mapaPredios || [])) {
+        let d = Infinity;
+        if (p.geojson) recorrerCoords((p.geojson.geometry || p.geojson).coordinates, (c) => { d = Math.min(d, ll.distanceTo([c[1], c[0]])); return c; });
+        else if (p.latitud != null) d = ll.distanceTo([p.latitud, p.longitud]);
+        if (d < (mejor ? mejor.d : Infinity)) mejor = { p, d };
+      }
+      r.cercano = mejor;
+    }
+    if (S.predio) {
+      for (const l of (S.lotes || []).concat(S.lotesProp || [])) {
+        if (l.geojson && puntoEnGeom(lon, lat, l.geojson)) r.lotes.push(l);
+      }
+    }
+    return r;
+  }
+
+  function gmsTexto(v, pos, neg) {
+    const a = Math.abs(v), g = Math.floor(a), m = Math.floor((a - g) * 60), s = (a - g - m / 60) * 3600;
+    return `${g}° ${String(m).padStart(2, '0')}' ${s.toFixed(2).replace('.', ',').padStart(5, '0')}" ${v < 0 ? neg : pos}`;
+  }
+
+  async function ubicarCoordenadas() {
+    const msg = $('#xyMsg');
+    let c;
+    try { c = interpretarCoordenadas($('#xyTexto').value, $('#xySistema').value); }
+    catch (e) { msg.textContent = e.message; msg.className = 'xy-msg error'; return; }
+    msg.className = 'xy-msg'; msg.textContent = 'Buscando el sitio…';
+    if (!XY.capa) XY.capa = L.featureGroup().addTo(map);
+    XY.capa.clearLayers();
+    const ll = L.latLng(c.lat, c.lon);
+    const marca = L.marker(ll, { title: 'Punto buscado', zIndexOffset: 1000, icon: L.divIcon({ className: 'xy-pin', iconSize: [30, 40], iconAnchor: [15, 39], popupAnchor: [0, -36],
+      html: '<svg viewBox="0 0 30 40" width="30" height="40" aria-hidden="true"><path d="M15 39S2 23.5 2 14a13 13 0 0 1 26 0c0 9.5-13 25-13 25z" fill="#d7261e" stroke="#fff" stroke-width="2"/><circle cx="15" cy="14" r="5" fill="#fff"/></svg>' }) }).addTo(XY.capa);
+    map.setView(ll, Math.max(map.getZoom(), 15));
+    const s = await sitioDe(c.lat, c.lon);
+    const p9 = window.SIP_GEO && window.SIP_GEO.a9377(c.lon, c.lat);
+    const fila = (t, v) => `<tr><th>${t}</th><td>${v}</td></tr>`;
+    const lugar = s.mpio ? `${esc(s.mpio)}${s.dpto ? ', ' + esc(s.dpto) : ''}`
+      : (s.sinCapas ? 'No se pudieron cargar los límites. Revise la conexión.' : 'Fuera de los municipios del proyecto');
+    const enPredio = s.predio
+      ? `<b>${esc(s.predio.cod_predio)} · ${esc(s.predio.nombre)}</b><br><small>${esc(s.predio.productor || '')}</small>`
+      : (s.cercano && s.cercano.d <= 20000 ? `No cae en ningún predio. El más cercano es ${esc(s.cercano.p.cod_predio)} · ${esc(s.cercano.p.nombre)}, a ${fmtLong(s.cercano.d)}.` : 'No cae en ningún predio.');
+    const html = `<div class="xy-pop"><h4>Punto buscado</h4><table>
+      ${fila('Lugar', lugar)}
+      ${fila('Vereda', s.veredas.length ? s.veredas.map((v) => esc(v.nombre) + (s.veredas.length > 1 ? ` <small>(${esc(v.capa)})</small>` : '')).join('<br>') : '—')}
+      ${fila('Predio', enPredio)}
+      ${s.lotes.length ? fila('Lote', s.lotes.map((l) => `${esc(nomLote(l))}${l.cultivo ? ' · ' + esc(l.cultivo) : ''} <small>(${l.escenario === 'propuesto' ? 'finca soñada' : 'hoy'})</small>`).join('<br>')) : ''}
+      ${fila('Grados decimales', `${c.lat.toFixed(6)}, ${c.lon.toFixed(6)}`)}
+      ${fila('Grados, min., seg.', `${gmsTexto(c.lat, 'N', 'S')}<br>${gmsTexto(c.lon, 'E', 'O')}`)}
+      ${p9 ? fila('Origen Nacional', `E ${num(p9[0], 1)} · N ${num(p9[1], 1)}`) : ''}
+      </table>${c.nota ? `<p class="xy-nota">${esc(c.nota)}</p>` : ''}
+      ${s.predio && s.predio.productor_id ? `<button type="button" class="btn btn-peq btn-primario" id="xyAbrir">Abrir predio</button>` : ''}</div>`;
+    marca.bindPopup(html, { maxWidth: 320, minWidth: 240 }).openPopup();
+    msg.textContent = s.predio ? `En el predio ${s.predio.cod_predio}.` : (s.mpio ? `En ${s.mpio}.` : '');
+    marca.on('popupopen', () => {
+      const b = document.getElementById('xyAbrir');
+      if (b) b.onclick = () => navegar(() => abrirProductor(s.predio.productor_id, s.predio.id));
+    });
+    const b = document.getElementById('xyAbrir');
+    if (b) b.onclick = () => navegar(() => abrirProductor(s.predio.productor_id, s.predio.id));
   }
 
   function recorrerCoords(c, fn) {

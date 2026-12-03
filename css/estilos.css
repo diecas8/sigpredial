@@ -867,3 +867,17 @@ textarea::placeholder { color: #9aa596; font-style: italic; opacity: 1; }
 .tarjeta-docs .docs-botones { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 6px; }
 .tarjeta-anexo4 { border-left: 4px solid #c9a93a; }
 .tarjeta-anexo4 .tarjeta-cab .chip { margin-left: auto; }
+
+/* Ir a coordenadas */
+.xy-form { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+.xy-form select, .xy-form input { font-size: 16px; padding: 6px 8px; border: 1px solid #c9c4b5; border-radius: 6px; background: #fff; }
+.xy-form input { flex: 1 1 260px; min-width: 0; }
+.xy-msg { display: block; font-size: .82rem; color: #555; margin-top: 4px; min-height: 1em; }
+.xy-msg.error { color: #b3261e; }
+.xy-pop h4 { margin: 0 0 6px; font-size: .95rem; }
+.xy-pop table { border-collapse: collapse; width: 100%; font-size: .82rem; }
+.xy-pop th { text-align: left; font-weight: 600; color: #555; padding: 3px 8px 3px 0; vertical-align: top; width: 38%; }
+.xy-pop td { padding: 3px 0; border-bottom: 1px solid #eee; }
+.xy-pop .xy-nota { font-size: .78rem; color: #8a5a00; margin: 6px 0 0; }
+.xy-pop .btn { margin-top: 8px; }
+.xy-pin { background: none; border: 0; filter: drop-shadow(0 2px 3px rgba(0,0,0,.35)); }
