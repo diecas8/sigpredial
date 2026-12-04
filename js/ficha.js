@@ -198,6 +198,12 @@
       : `<svg class="logo" viewBox="0 0 40 40"><circle cx="20" cy="20" r="19" fill="#fff" stroke="#B8BE16" stroke-width="2"/><path d="M20 33c-1-9 1-17 11-23-11 0-18 6-18 14 0 3 1 6 3 9" fill="#456A3E"/><path d="M20 33c0-6 2-11 7-15" stroke="#E1CC11" stroke-width="2.4" fill="none" stroke-linecap="round"/></svg>`;
 
     const tAreaS = lotes.reduce((s, l) => s + (Number(l.area_sig_ha) || 0), 0);
+    const conSiembra = lotes.some((l) => +l.dist_surcos_m > 0 && +l.dist_plantas_m > 0);
+    const siembraTxt = (l) => {
+      if (!(+l.dist_surcos_m > 0 && +l.dist_plantas_m > 0)) return '';
+      const dens = 10000 / (l.dist_surcos_m * l.dist_plantas_m * (l.trazado === 'Tresbolillo' ? 0.866 : 1));
+      return `${num(l.dist_surcos_m, 2)} × ${num(l.dist_plantas_m, 2)} m${l.trazado === 'Tresbolillo' ? ' (T)' : ''} · ${num(dens, 0)} pl/ha`;
+    };
 
     // Finca soñada (segunda hoja): lotes y elementos propuestos y la visión de la familia
     const lotesP = d.lotesProp || [];
@@ -359,10 +365,11 @@
 
     <h2>Lotes</h2>
     ${lotes.length ? `<table class="lotes"><thead><tr>
-        <th>Lote</th><th>Cultivo / cobertura</th><th class="n">Área SIG (ha)</th></tr></thead><tbody>
+        <th>Lote</th><th>Cultivo / cobertura</th><th class="n">Área SIG (ha)</th>${conSiembra ? '<th>Distancias de siembra</th>' : ''}</tr></thead><tbody>
       ${lotes.map((l) => `<tr><td><b>L${String(l.num_lote).padStart(2, '0')}</b></td><td>${esc(l.cultivo || '—')}</td>
-        <td class="n">${num(l.area_sig_ha, 4)}</td></tr>`).join('')}
-      </tbody><tfoot><tr><td colspan="2">Total</td><td class="n">${num(tAreaS, 4)}</td></tr></tfoot></table>`
+        <td class="n">${num(l.area_sig_ha, 4)}</td>${conSiembra ? `<td>${siembraTxt(l)}</td>` : ''}</tr>`).join('')}
+      </tbody><tfoot><tr><td colspan="2">Total</td><td class="n">${num(tAreaS, 4)}</td>${conSiembra ? '<td></td>' : ''}</tr></tfoot></table>
+      ${conSiembra ? '<p class="nota">Distancias: entre surcos × entre plantas; (T) = tresbolillo. Densidad en plantas por hectárea.</p>' : ''}`
       : '<p>Este predio no tiene lotes registrados.</p>'}
 
     ${elementos.length ? `<h2>Elementos del predio (levantados en campo)</h2>
