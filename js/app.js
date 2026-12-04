@@ -76,7 +76,11 @@
     lote: {
       cultivo_id: 'Lo que hay HOY en el lote: cultivo, pasto, bosque, humedal, rastrojo… Un solo uso por lote.',
       area_sig_ha: 'Sale sola del dibujo del lote en el mapa.',
-      area_declarada_ha: 'Lo que dice la familia. El área SIG sale del dibujo.'
+      area_declarada_ha: 'Lo que dice la familia. El área SIG sale del dibujo.',
+      dist_surcos_m: 'Metros entre surcos (calles). Con la distancia entre plantas se calcula la densidad.',
+      dist_plantas_m: 'Metros entre plantas dentro del surco.',
+      trazado: 'Cuadro (en filas) o tresbolillo (en triángulo).',
+      num_plantas: 'Plantas vivas, contadas o estimadas. Opcional.'
     },
     loteprop: {
       zona_pps_id: ZONAS_AYUDA,
@@ -246,6 +250,14 @@
       { k: 'cultivo_id', l: 'Cultivo / cobertura', t: 'select', req: true, n: true,
         op: () => S.cat.cultivos.map((x) => [x.id, x.nombre, x.tipo || 'Otro']) },
       { k: 'area_sig_ha', l: 'Área (ha)', ro: true, fmt: (v) => num(v, 4) },
+      // Distancias de siembra: solo para cultivos (ver aplicaSiembra)
+      { k: 'dist_surcos_m', l: 'Distancia entre surcos (m)', t: 'number', step: '0.01', siembra: true },
+      { k: 'dist_plantas_m', l: 'Distancia entre plantas (m)', t: 'number', step: '0.01', siembra: true },
+      { k: 'trazado', l: 'Trazado', t: 'select', op: ['Cuadro / rectángulo', 'Tresbolillo'], siembra: true },
+      { k: 'densidad_ha', l: 'Densidad (plantas/ha)', ro: true, vis: true, siembra: true, fmt: (v) => num(v, 0) },
+      { k: 'num_plantas', l: 'Número de plantas', t: 'number', step: '1', siembra: true, sec: true },
+      { k: 'sitios_estimados', l: 'Sitios estimados', ro: true, siembra: true, fmt: (v) => num(v, 0) },
+      { k: 'ocupacion_pct', l: '% de ocupación', ro: true, siembra: true, fmt: (v) => v == null ? '—' : num(v, 1) + ' %' },
     ],
     // Lote de la finca soñada (escenario propuesto)
     loteprop: [
@@ -2708,6 +2720,25 @@
       .map((g) => `<optgroup label="${esc(g)}">${grupos[g].map(opt).join('')}</optgroup>`).join('');
   }
 
+  // Las distancias de siembra solo aplican a cultivos sembrados en surcos o en sitios:
+  // permanentes, semipermanentes, transitorios, sistemas agroforestales y forestal maderable.
+  // No aplican a pastos, bosque, rastrojo, humedal, patio, huerta, pancoger ni hortalizas.
+  const TIPOS_SIEMBRA = ['Permanente', 'Semipermanente', 'Transitorio', 'Agroforestal'];
+  const SIN_SIEMBRA = ['Huerta', 'Pancoger', 'Hortalizas'];
+  function aplicaSiembra(cultivoId) {
+    const c = ((S.cat && S.cat.cultivos) || []).find((x) => String(x.id) === String(cultivoId));
+    if (!c) return false;
+    if (SIN_SIEMBRA.includes(c.nombre)) return false;
+    return TIPOS_SIEMBRA.includes(c.tipo) || c.nombre === 'Forestal maderable';
+  }
+
+  // «3 × 2 m · 1.667 pl/ha» para la tabla de lotes y el Excel; vacío si no hay distancias
+  function textoSiembra(l) {
+    if (!(+l.dist_surcos_m > 0 && +l.dist_plantas_m > 0)) return aplicaSiembra(l.cultivo_id) ? '<span class="sin-datos">Falta</span>' : '';
+    const d = window.SIP_GEO ? window.SIP_GEO.siembra(l, l.area_sig_ha).densidad_ha : l.densidad_ha;
+    return `${num(l.dist_surcos_m, 2)} × ${num(l.dist_plantas_m, 2)} m${l.trazado === 'Tresbolillo' ? ' (T)' : ''}${d ? ` · ${num(d, 0)} pl/ha` : ''}`;
+  }
+
   function htmlForm(tipo, obj, editable) {
     return '<div class="form" data-form="' + tipo + '">' + CAMPOS[tipo].map((c) => {
       if (c.solo && obj.geometria !== c.solo) return '';
@@ -2735,10 +2766,11 @@
       }
       let ay = editable && !c.ro && !dis && (AYUDA[tipo] || {})[c.k];
       if (typeof ay === 'function') ay = ay();
-      return `<div class="campo${c.ancho === 2 ? ' ancho2' : ''}${c.ro ? ' calculado' : ''}${(c.ro || c.sec) ? ' sec' : ''}">
+      const oculto = c.siembra && !aplicaSiembra(obj.cultivo_id);
+      return `<div class="campo${c.ancho === 2 ? ' ancho2' : ''}${c.ro ? ' calculado' : ''}${((c.ro && !c.vis) || c.sec) ? ' sec' : ''}${c.siembra ? ' campo-siembra' : ''}"${oculto ? ' hidden' : ''}>
         <label for="${id}">${esc(c.l)}${req}</label>${ctl}${ay ? `<small class="ayuda">${esc(ay)}</small>` : ''}</div>`;
     }).join('') + '</div>' +
-      (CAMPOS[tipo].some((c) => (c.ro || c.sec) && !(c.solo && obj.geometria !== c.solo))
+      (CAMPOS[tipo].some((c) => ((c.ro && !c.vis) || c.sec) && !(c.solo && obj.geometria !== c.solo) && !(c.siembra && !aplicaSiembra(obj.cultivo_id)))
         ? '<button type="button" class="btn btn-claro btn-peq mas-datos" data-mas-datos>Más datos ▾</button>' : '');
   }
 
@@ -3403,13 +3435,13 @@
         </div></div>
       ${guia('lotes', !S.lotes.length)}
       ${S.lotes.length ? `<table class="tabla"><thead><tr>
-          <th>Lote</th><th>Cultivo / cobertura</th><th class="num">Área (ha)</th>
+          <th>Lote</th><th>Cultivo / cobertura</th><th class="num">Área (ha)</th><th>Siembra</th>
         </tr></thead><tbody>${S.lotes.map((l) => `<tr data-lote="${esc(l.id)}"${S.lote && S.lote.id === l.id ? ' class="activo"' : ''}>
           <td><b>L${String(l.num_lote).padStart(2, '0')}</b></td>
           <td><span class="punto-color" style="background:${colorLote(l)}"></span>${esc(l.cultivo || '—')}${pend(l)}</td>
-          <td class="num">${num(l.area_sig_ha)}</td></tr>`).join('')}</tbody>
+          <td class="num">${num(l.area_sig_ha)}</td><td>${textoSiembra(l)}</td></tr>`).join('')}</tbody>
           <tfoot><tr><td colspan="2">Total en lotes / área del predio</td>
-          <td class="num">${num(total)} / ${num(p.area_sig_ha != null ? p.area_sig_ha : p.area_declarada_ha)}</td></tr></tfoot></table>`
+          <td class="num">${num(total)} / ${num(p.area_sig_ha != null ? p.area_sig_ha : p.area_declarada_ha)}</td><td></td></tr></tfoot></table>`
         : '<p class="sin-datos">Este predio no tiene lotes. Use “Dibujar lote” para trazarlo dentro del predio.</p>'}
     </div>`;
 
@@ -3944,6 +3976,36 @@
       };
       ['crit_ambiental', 'crit_territorio', 'crit_mejora'].forEach((k) => $('#f_seleccion_' + k).addEventListener('input', recalc));
     }
+    // Lote de hoy: distancias de siembra (solo si el cultivo las usa) y densidad en vivo
+    const selCult = $('#f_lote_cultivo_id');
+    if (selCult && $('#f_lote_dist_surcos_m')) {
+      const formLote = selCult.closest('[data-form="lote"]');
+      const mostrar = () => {
+        const ap = aplicaSiembra(selCult.value);
+        $$('.campo-siembra', formLote).forEach((d) => {
+          d.hidden = !ap;
+        });
+      };
+      const recalcular = () => {
+        if (!window.SIP_GEO) return;
+        const val = (k) => { const el = $('#f_lote_' + k); return el ? el.value.replace(',', '.') : ''; };
+        const area = S.lote && S.lote.area_sig_ha != null ? Number(S.lote.area_sig_ha)
+          : (S.geomLoteNueva ? window.SIP_GEO.areaHa(S.geomLoteNueva) : null);
+        const r = window.SIP_GEO.siembra({ dist_surcos_m: val('dist_surcos_m'), dist_plantas_m: val('dist_plantas_m'),
+          trazado: val('trazado'), num_plantas: val('num_plantas') }, area);
+        $('#f_lote_densidad_ha').value = num(r.densidad_ha, 0);
+        $('#f_lote_sitios_estimados').value = num(r.sitios_estimados, 0);
+        $('#f_lote_ocupacion_pct').value = r.ocupacion_pct == null ? '—' : num(r.ocupacion_pct, 1) + ' %';
+      };
+      selCult.addEventListener('change', mostrar);
+      if (!$('#f_lote_dist_surcos_m').disabled) {
+        ['dist_surcos_m', 'dist_plantas_m', 'trazado', 'num_plantas'].forEach((k) => {
+          const el = $('#f_lote_' + k);
+          if (el) { el.addEventListener('input', recalcular); el.addEventListener('change', recalcular); }
+        });
+        recalcular();
+      }
+    }
   }
 
   const nombreVereda = (v) => v.nombre + (v.validada === false ? ' (por validar)' : '');
@@ -3979,6 +4041,7 @@
       } else if (tipo === 'lote') {
         const prop = S.lote.escenario === 'propuesto';
         const datos = leerForm(prop ? 'loteprop' : 'lote');
+        if (!prop && !aplicaSiembra(datos.cultivo_id)) ['dist_surcos_m', 'dist_plantas_m', 'trazado', 'num_plantas'].forEach((k) => { datos[k] = null; });
         datos.predio_id = S.predio.id;
         const nuevo = !S.lote.id;
         if (nuevo && prop) datos.escenario = 'propuesto';
@@ -4882,9 +4945,13 @@
 
       // 1. Lotes de hoy
       hoja('1. Lotes', titulo('1. Lotes del predio (usos actuales)').concat([['Lote', 'Código', 'Uso / cultivo', 'Tipo de cobertura', 'Zona PPS',
-        'Área SIG (ha)', '% del predio', 'Observaciones']], lotesH.map((l) => [nomLote(l), l.cod_lote, l.cultivo, l.tipo_cobertura, l.zona_pps,
-        n(area(l), 4), pct(area(l)), l.observaciones || null]), [['Total', null, null, null, null, n(lotesH.reduce((t, l) => t + area(l), 0), 4),
-        pct(lotesH.reduce((t, l) => t + area(l), 0)), null]]));
+        'Área SIG (ha)', '% del predio', 'Dist. surcos (m)', 'Dist. plantas (m)', 'Trazado', 'Densidad (pl/ha)', 'Observaciones']], lotesH.map((l) => {
+        const sb = window.SIP_GEO ? window.SIP_GEO.siembra(l, area(l)) : {};
+        return [nomLote(l), l.cod_lote, l.cultivo, l.tipo_cobertura, l.zona_pps, n(area(l), 4), pct(area(l)),
+          l.dist_surcos_m != null ? n(l.dist_surcos_m, 2) : null, l.dist_plantas_m != null ? n(l.dist_plantas_m, 2) : null,
+          l.trazado || null, sb.densidad_ha || null, l.observaciones || null];
+      }), [['Total', null, null, null, null, n(lotesH.reduce((t, l) => t + area(l), 0), 4),
+        pct(lotesH.reduce((t, l) => t + area(l), 0)), null, null, null, null, null]]));
 
       // Tabla 1. Principales usos del suelo (hoy y finca soñada)
       const usos = {};
