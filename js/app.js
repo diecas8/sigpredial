@@ -25,6 +25,7 @@
     cat: { departamentos: [], municipios: [], cultivos: [], tenencias: [], tiposElemento: [] },
     veredas: {},              // caché por municipio
     productor: null, predios: [], predio: null, lotes: [], lote: null,
+    revision: null, mpioDelim: '',   // revisión uno a uno de la lista de delimitados (municipio elegido)
     lotesProp: [],            // lotes propuestos: la finca soñada (escenario «propuesto»)
     elementosProp: { lineas: [], puntos: [], areas: [] },   // líneas y puntos propuestos (cercas vivas, barreras…)
     pps: null,                // catálogos PPS (zonas, acciones, apoyos); null si la base aún no los tiene
@@ -2322,7 +2323,7 @@
       S.predios = await api.prediosDe(id);
       S.predio = null; S.lotes = []; S.lote = null; S.elementos = { lineas: [], puntos: [], areas: [] }; S.elemento = null;
       limpiarPPS();
-      $('#resultados').innerHTML = '';
+      pintarRevision(predioId);
       if (predioId) return abrirPredio(predioId);
       S.tab = 'productor';
       render();
@@ -4431,25 +4432,64 @@
         <small>${esc(p.productor)} · ${esc([p.vereda, p.municipio].filter(Boolean).join(', '))}</small></button>`).join('');
   }
 
-  // ---------- Predios que ya tienen límite, agrupados por municipio
+  // ---------- Predios que ya tienen límite, agrupados por municipio.
+  // Se puede elegir un municipio; al abrir un predio de la lista queda arriba una barra
+  // «Anterior / Siguiente / Volver a la lista» para revisarlos uno a uno sin perder el sitio.
   function listarDelimitados() {
     const el = $('#resultados');
-    const lista = (S.mapaPredios || []).filter((p) => p.geojson)
+    const todos = (S.mapaPredios || []).filter((p) => p.geojson);
+    if (!todos.length) { S.revision = null; el.innerHTML = '<p class="sin-datos">Aún no hay predios delimitados.</p>'; return; }
+    const mpios = {};
+    todos.forEach((p) => { const m = p.municipio || 'Sin municipio'; mpios[m] = (mpios[m] || 0) + 1; });
+    if (S.mpioDelim && !mpios[S.mpioDelim]) S.mpioDelim = '';
+    const lista = todos.filter((p) => !S.mpioDelim || (p.municipio || 'Sin municipio') === S.mpioDelim)
       .sort((a, b) => String(a.municipio || '').localeCompare(String(b.municipio || ''), 'es') ||
         String(a.cod_predio).localeCompare(String(b.cod_predio)));
-    if (!lista.length) { el.innerHTML = '<p class="sin-datos">Aún no hay predios delimitados.</p>'; return; }
-    let mpio, html = `<div class="titulo">Predios delimitados (${lista.length})</div>`;
+    S.revision = { mpio: S.mpioDelim || '', ids: lista.map((p) => ({ productor_id: p.productor_id, id: p.id })) };
+    let mpio, html = `<div class="titulo">Predios delimitados (${lista.length})</div>
+      <label class="filtro-mpio">Municipio <select id="selMpioDelim">
+        <option value="">Todos (${todos.length})</option>
+        ${Object.keys(mpios).sort((a, b) => a.localeCompare(b, 'es')).map((m) =>
+          `<option value="${esc(m)}"${m === S.mpioDelim ? ' selected' : ''}>${esc(m)} (${mpios[m]})</option>`).join('')}
+      </select></label>
+      <p class="ayuda-lista">Abra un predio y use «Siguiente ▶» para pasar al otro sin volver a la lista.</p>`;
     lista.forEach((p) => {
       if (mpio === undefined || (p.municipio || '') !== mpio) {
         mpio = p.municipio || '';
         const n = lista.filter((x) => (x.municipio || '') === mpio).length;
         html += `<div class="subtitulo-lista">${esc(mpio || 'Sin municipio')} · ${n}</div>`;
       }
-      html += `<button class="item" data-productor="${esc(p.productor_id)}" data-predio-abrir="${esc(p.id)}">
+      html += `<button class="item" data-revision data-productor="${esc(p.productor_id)}" data-predio-abrir="${esc(p.id)}">
         <b>🏡 ${esc(p.cod_predio)} · ${esc(p.nombre)}</b>
         <small>${esc(p.productor)}${p.vereda ? ' · ' + esc(p.vereda) : ''}</small></button>`;
     });
     el.innerHTML = html;
+  }
+  // Al elegir municipio: filtra la lista y acerca el mapa a sus predios
+  function elegirMpioDelim(m) {
+    S.mpioDelim = m;
+    listarDelimitados();
+    if (!map) return;
+    const capas = (S.mapaPredios || []).filter((p) => p.geojson && (!m || (p.municipio || 'Sin municipio') === m));
+    if (!capas.length) return;
+    const b = L.geoJSON(capas.map((p) => p.geojson)).getBounds();
+    if (b.isValid()) map.fitBounds(b, { padding: [20, 20], maxZoom: 16 });
+  }
+  // Barra de revisión arriba del árbol cuando el predio se abrió desde la lista de delimitados
+  function pintarRevision(predioId) {
+    const el = $('#resultados');
+    const R = S.revision;
+    const i = R && predioId ? R.ids.findIndex((x) => x.id === predioId) : -1;
+    if (i < 0) { S.revision = null; el.innerHTML = ''; return; }
+    const boton = (j, txt) => {
+      const x = R.ids[j];
+      return x ? `<button class="btn btn-borde btn-peq" data-revision data-productor="${esc(x.productor_id)}" data-predio-abrir="${esc(x.id)}">${txt}</button>`
+        : `<button class="btn btn-borde btn-peq" disabled>${txt}</button>`;
+    };
+    el.innerHTML = `<div class="revision-barra">
+      <div class="rev-tit">🏡 Revisando delimitados${R.mpio ? ' · ' + esc(R.mpio) : ''}</div>
+      <div class="rev-nav">${boton(i - 1, '◀ Anterior')}<span>${i + 1} de ${R.ids.length}</span>${boton(i + 1, 'Siguiente ▶')}</div>
+      <button class="btn btn-borde btn-peq btn-bloque" data-rev-lista>☰ Volver a la lista</button></div>`;
   }
 
   // ---------- Encuestas de Kobo que no se pudieron procesar (coordinadores y administrador)
@@ -4756,7 +4796,7 @@
   // ======================================================================
   const VERSION = '2026.11.16a';
   // Dos series validadas (daltonismo y contraste): caracterizados = azul, delimitados = verde
-  const SERIE = { caracterizados: '#3f8fd8', delimitados: '#2e6e2a' };
+  const SERIE = { caracterizados: '#3f8fd8', delimitados: '#2e6e2a', sonada: '#8a6d1f', vision: '#7a4fa0' };
   const T = { dpto: '', datos: null, dptos: null, editandoMetas: false };
   const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
   const porc = (a, b) => (b > 0 ? Math.round(100 * a / b) : null);
@@ -5596,6 +5636,8 @@
         ${barraAvance('Caracterizados', d.caracterizados, base, '', SERIE.caracterizados)}
         ${barraAvance('Delimitados', d.delimitados, base, '', SERIE.delimitados)}
         ${barraAvance('Con ficha predial', d.con_ficha, base)}
+        ${d.finca_sonada != null ? barraAvance('Con finca soñada completa', d.finca_sonada, base, '', SERIE.sonada) : ''}
+        ${d.vision != null ? barraAvance('Con visión escrita', d.vision, base, '', SERIE.vision) : ''}
         ${Number(d.meta_hectareas) > 0 ? barraAvance('Hectáreas delimitadas', Number(d.ha_sig), Number(d.meta_hectareas), ' ha') : ''}
       </div>`;
     }).join('');
@@ -5607,6 +5649,8 @@
     const dptoNombre = T.dpto ? ((T.dptos || []).find((x) => x[0] === T.dpto) || [])[1] : '';
     const kpi = (etq, val, det, cls) => `<div class="kpi${cls ? ' ' + cls : ''}"><span>${etq}</span><b>${val}</b><small>${det || '&nbsp;'}</small></div>`;
     const pctTxt = (a) => (t.predios ? `${porc(a, t.predios)} % de los predios` : '');
+    const conSonada = t.finca_sonada != null;   // la base ya trae los campos de finca soñada y visión (sql/64)
+    const conCurso = (n, c) => `${n ?? 0}${c ? ` <small class="tb-curso" title="En curso">(+${c})</small>` : ''}`;
     const filtro = (T.dptos || []).length > 1
       ? `<label class="tb-filtro">Departamento <select data-tb-dpto>
           <option value="">Todos</option>${T.dptos.map(([c, n]) => `<option value="${esc(c)}"${c === T.dpto ? ' selected' : ''}>${esc(n)}</option>`).join('')}
@@ -5625,6 +5669,10 @@
         ${kpi('Caracterizados', num(t.caracterizados, 0), pctTxt(t.caracterizados))}
         ${kpi('Delimitados', num(t.delimitados, 0), pctTxt(t.delimitados))}
         ${kpi('Fichas prediales', num(t.con_ficha, 0), pctTxt(t.con_ficha))}
+        ${t.finca_sonada != null ? kpi('Finca soñada', num(t.finca_sonada, 0),
+          `completa · ${num(t.finca_sonada_curso, 0)} en curso`, 'kpi-sonada') : ''}
+        ${t.vision != null ? kpi('Visión escrita', num(t.vision, 0),
+          `7 párrafos · ${num(t.vision_curso, 0)} incompleta${t.vision_curso === 1 ? '' : 's'}`, 'kpi-vision') : ''}
         ${kpi('Hectáreas SIG', num(t.ha_sig, 1), `${num(t.ha_lotes, 1)} ha en lotes`)}
       </div>
       <div class="tb-rejilla-2">
@@ -5642,17 +5690,19 @@
       </div>
       <section class="tarjeta"><div class="tarjeta-cab"><h2>Por municipio</h2></div>
         ${d.municipios.length ? `<table class="tabla tb-tabla"><thead><tr><th>Departamento</th><th>Municipio</th><th class="num">Predios</th>
-          <th class="num">Caracterizados</th><th class="num">Delimitados</th><th class="num">Con ficha</th><th class="num">Hectáreas</th>
+          <th class="num">Caracterizados</th><th class="num">Delimitados</th>${conSonada ? `<th class="num" title="Lotes propuestos que cubren el 98 % o más del predio; entre paréntesis, los que van en curso">Finca soñada</th>
+          <th class="num" title="Los 7 párrafos de la visión escritos; entre paréntesis, los incompletos">Visión</th>` : ''}<th class="num">Con ficha</th><th class="num">Hectáreas</th>
           <th class="num" title="Predios incompletos (rojo) y por revisar (amarillo)">Por corregir</th></tr></thead><tbody>
           ${d.municipios.map((m) => `<tr><td>${esc(m.departamento)}</td><td>${esc(m.municipio)}</td><td class="num">${m.predios}</td>
-            <td class="num">${m.caracterizados}</td><td class="num">${m.delimitados}</td><td class="num">${m.con_ficha}</td>
+            <td class="num">${m.caracterizados}</td><td class="num">${m.delimitados}</td>${conSonada ? `<td class="num">${conCurso(m.finca_sonada, m.finca_sonada_curso)}</td>
+            <td class="num">${conCurso(m.vision, m.vision_curso)}</td>` : ''}<td class="num">${m.con_ficha}</td>
             <td class="num">${num(m.ha_sig, 1)}</td><td class="num">${m.rojo ? `<span class="semaforo s-rojo" title="Incompletos">${m.rojo}</span> ` : ''}${m.amarillo ? `<span class="semaforo s-amarillo" title="Por revisar">${m.amarillo}</span>` : ''}${!m.rojo && !m.amarillo ? '—' : ''}</td></tr>`).join('')}
           </tbody></table>` : '<p class="sin-datos">Sin datos.</p>'}</section>
       <section class="tarjeta"><div class="tarjeta-cab"><h2>Por técnico</h2></div>
         ${d.tecnicos.length ? `<table class="tabla tb-tabla"><thead><tr><th>Técnico</th><th class="num">Predios</th><th class="num">Caracterizados</th>
-          <th class="num">Delimitados</th><th class="num">Con ficha</th><th class="num">Por corregir</th></tr></thead><tbody>
+          <th class="num">Delimitados</th>${conSonada ? '<th class="num">Finca soñada</th><th class="num">Visión</th>' : ''}<th class="num">Con ficha</th><th class="num">Por corregir</th></tr></thead><tbody>
           ${d.tecnicos.map((x) => `<tr><td>${esc(x.tecnico)}</td><td class="num">${x.predios}</td><td class="num">${x.caracterizados}</td>
-            <td class="num">${x.delimitados}</td><td class="num">${x.con_ficha}</td><td class="num">${x.por_corregir || '—'}</td></tr>`).join('')}
+            <td class="num">${x.delimitados}</td>${conSonada ? `<td class="num">${x.finca_sonada ?? '—'}</td><td class="num">${x.vision ?? '—'}</td>` : ''}<td class="num">${x.con_ficha}</td><td class="num">${x.por_corregir || '—'}</td></tr>`).join('')}
           </tbody></table>` : '<p class="sin-datos">Sin datos.</p>'}</section>
       <p class="tb-pie">Sigpredial ${VERSION} · Corporación Biocomercio Sostenible · Información con fines de gestión del proyecto.
         Datos personales protegidos (Ley 1581 de 2012).</p>
@@ -5904,6 +5954,7 @@
 
     $('#formBuscar').addEventListener('submit', (e) => { e.preventDefault(); buscar($('#txtBuscar').value); });
     $('#btnPendientes').addEventListener('click', listarPendientes);
+    document.addEventListener('change', (e) => { if (e.target.id === 'selMpioDelim') elegirMpioDelim(e.target.value); });
     $('#btnDelimitados').addEventListener('click', listarDelimitados);
     $('#btnRecientes').addEventListener('click', listarRecientes);
     $('#btnPorCorregir').addEventListener('click', () => listarPorCorregir());
@@ -5974,8 +6025,11 @@
         }
         return;
       }
+      if (e.target.closest('[data-rev-lista]')) return listarDelimitados();
       const t = e.target.closest('[data-accion],[data-productor],[data-predio],[data-lote],[data-elemento],[data-plan],[data-ir],[data-tab]');
       if (!t || t.disabled) return;
+      // Un predio abierto desde otra lista termina la revisión de delimitados
+      if (t.dataset.predioAbrir && !('revision' in t.dataset)) S.revision = null;
       if (t.dataset.accion) return accion(t);
       if (t.dataset.productor) {
         // Modo campo: al elegir un predio de la lista se cierra el menú (aunque sea el mismo que ya estaba abierto)

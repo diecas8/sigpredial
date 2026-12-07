@@ -987,8 +987,18 @@
       const ids = new Set(ps.map((p) => p.id));
       const lotes = D.lotes.filter((l) => ids.has(l.predio_id) && l.escenario !== 'propuesto').map(vLote);
       const suma = (a, f) => Math.round(a.reduce((s, x) => s + (Number(f(x)) || 0), 0) * 100) / 100;
+      // Finca soñada completa: lotes propuestos que cubren el 98 % o más del predio. Visión: los 7 párrafos escritos.
+      const haSonada = (p) => D.lotes.filter((l) => l.predio_id === p.id && l.escenario === 'propuesto' && l.geom)
+        .reduce((s, l) => s + areaHa(l.geom), 0);
+      const sonada = (p) => !!p.geojson && p.area_sig_ha > 0 && haSonada(p) >= 0.98 * p.area_sig_ha;
+      const sonadaCurso = (p) => haSonada(p) > 0 && !sonada(p);
+      const nVision = (p) => { const q = D.predios.find((x) => x.id === p.id) || {};
+        return ['vision_familia', 'vision_ambiental', 'vision_productiva', 'vision_alimentacion', 'vision_infraestructura', 'vision_cambios', 'vision_capacidades']
+          .filter((k) => String(q[k] || '').trim()).length; };
       const resumen = (a) => ({ predios: a.length, caracterizados: a.filter(carac).length,
-        delimitados: a.filter((p) => p.geojson).length, con_ficha: a.filter(ficha).length, ha_sig: suma(a, (p) => p.area_sig_ha) });
+        delimitados: a.filter((p) => p.geojson).length, con_ficha: a.filter(ficha).length, ha_sig: suma(a, (p) => p.area_sig_ha),
+        finca_sonada: a.filter(sonada).length, finca_sonada_curso: a.filter(sonadaCurso).length,
+        vision: a.filter((p) => nVision(p) === 7).length, vision_curso: a.filter((p) => { const n = nVision(p); return n > 0 && n < 7; }).length });
       const grupo = (a, k) => a.reduce((m, x) => { (m[k(x)] = m[k(x)] || []).push(x); return m; }, {});
       const dptos = D.departamentos.filter((d) => !codDpto || d.cod_dpto === codDpto)
         .filter((d) => ps.some((p) => String(p.cod_mpio).startsWith(d.cod_dpto)) || (D.metas || {})[d.cod_dpto]);
