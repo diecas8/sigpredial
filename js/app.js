@@ -5636,7 +5636,7 @@
         ${barraAvance('Caracterizados', d.caracterizados, base, '', SERIE.caracterizados)}
         ${barraAvance('Delimitados', d.delimitados, base, '', SERIE.delimitados)}
         ${barraAvance('Con ficha predial', d.con_ficha, base)}
-        ${d.finca_sonada != null ? barraAvance('Con finca soñada completa', d.finca_sonada, base, '', SERIE.sonada) : ''}
+        ${d.finca_sonada != null ? barraAvance('Con finca soñada', d.finca_sonada, base, '', SERIE.sonada) : ''}
         ${d.vision != null ? barraAvance('Con visión escrita', d.vision, base, '', SERIE.vision) : ''}
         ${Number(d.meta_hectareas) > 0 ? barraAvance('Hectáreas delimitadas', Number(d.ha_sig), Number(d.meta_hectareas), ' ha') : ''}
       </div>`;
@@ -5670,7 +5670,7 @@
         ${kpi('Delimitados', num(t.delimitados, 0), pctTxt(t.delimitados))}
         ${kpi('Fichas prediales', num(t.con_ficha, 0), pctTxt(t.con_ficha))}
         ${t.finca_sonada != null ? kpi('Finca soñada', num(t.finca_sonada, 0),
-          `completa · ${num(t.finca_sonada_curso, 0)} en curso`, 'kpi-sonada') : ''}
+          'con lotes propuestos dibujados', 'kpi-sonada') : ''}
         ${t.vision != null ? kpi('Visión escrita', num(t.vision, 0),
           `7 párrafos · ${num(t.vision_curso, 0)} incompleta${t.vision_curso === 1 ? '' : 's'}`, 'kpi-vision') : ''}
         ${kpi('Hectáreas SIG', num(t.ha_sig, 1), `${num(t.ha_lotes, 1)} ha en lotes`)}
@@ -5690,7 +5690,7 @@
       </div>
       <section class="tarjeta"><div class="tarjeta-cab"><h2>Por municipio</h2></div>
         ${d.municipios.length ? `<table class="tabla tb-tabla"><thead><tr><th>Departamento</th><th>Municipio</th><th class="num">Predios</th>
-          <th class="num">Caracterizados</th><th class="num">Delimitados</th>${conSonada ? `<th class="num" title="Lotes propuestos que cubren el 98 % o más del predio; entre paréntesis, los que van en curso">Finca soñada</th>
+          <th class="num">Caracterizados</th><th class="num">Delimitados</th>${conSonada ? `<th class="num" title="Predios con al menos un lote propuesto (finca soñada) dibujado">Finca soñada</th>
           <th class="num" title="Los 7 párrafos de la visión escritos; entre paréntesis, los incompletos">Visión</th>` : ''}<th class="num">Con ficha</th><th class="num">Hectáreas</th>
           <th class="num" title="Predios incompletos (rojo) y por revisar (amarillo)">Por corregir</th></tr></thead><tbody>
           ${d.municipios.map((m) => `<tr><td>${esc(m.departamento)}</td><td>${esc(m.municipio)}</td><td class="num">${m.predios}</td>
