@@ -881,3 +881,17 @@ textarea::placeholder { color: #9aa596; font-style: italic; opacity: 1; }
 .xy-pop .xy-nota { font-size: .78rem; color: #8a5a00; margin: 6px 0 0; }
 .xy-pop .btn { margin-top: 8px; }
 .xy-pin { background: none; border: 0; filter: drop-shadow(0 2px 3px rgba(0,0,0,.35)); }
+/* Tablero: finca soñada y visión */
+.kpi.kpi-sonada { border-top-color: #8a6d1f; }
+.kpi.kpi-vision { border-top-color: #7a4fa0; }
+.tb-curso { color: var(--suave); font-size: .78em; }
+/* Predios delimitados: filtro por municipio y barra de revisión */
+.filtro-mpio { display: flex; align-items: center; gap: 8px; margin: 4px 0 6px; font-size: .85rem; color: var(--suave); }
+.filtro-mpio select { flex: 1; min-width: 0; padding: 6px 8px; border: 1px solid var(--linea); border-radius: 8px; font: inherit; color: var(--texto); background: var(--papel); }
+.ayuda-lista { margin: 0 0 6px; font-size: .78rem; color: var(--suave); }
+.revision-barra { border: 1px solid var(--linea); border-left: 4px solid var(--verde-700); border-radius: 10px; padding: 8px 10px; margin-bottom: 8px; background: var(--papel); display: grid; gap: 6px; }
+.revision-barra .rev-tit { font-weight: 600; font-size: .88rem; }
+.revision-barra .rev-nav { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.revision-barra .rev-nav span { font-size: .85rem; color: var(--suave); white-space: nowrap; }
+.revision-barra .rev-nav .btn { white-space: nowrap; padding: 4px 8px; flex: 0 0 auto; }
+.revision-barra { align-content: start; }
