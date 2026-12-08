@@ -1,7 +1,8 @@
 -- 67 · Alertas de calidad de datos (tablero aparte en el portal)
 -- Pedido de Diego (8 dic 2026): un tablero donde los técnicos vean los datos raros o que no
 -- concuerdan (plan de acción, lotes y ficha del predio) para hacerles seguimiento y corregirlos.
--- Solo lee. Cada usuario ve las alertas de los municipios que tiene asignados (ve_mpio).
+-- Solo lee. Cada técnico ve las alertas de los municipios que tiene asignados (ve_mpio);
+-- coordinadores y administrador ven todos los departamentos para hacer el seguimiento (pedido de Diego).
 
 create or replace function productores.num_es(x numeric)
  returns text
@@ -62,7 +63,7 @@ begin
       from productores.predio pr
       join productores.municipio m on m.cod_mpio = pr.cod_mpio
       left join productores.usuario_app u on u.user_id = pr.creado_por
-     where productores.ve_mpio(pr.cod_mpio)
+     where (productores.es_coordinador() or productores.ve_mpio(pr.cod_mpio))   -- coordinadores y admin: todo; técnicos: sus municipios
        and (p_dpto is null or left(pr.cod_mpio, 2) = p_dpto)
   ),
   l as (
