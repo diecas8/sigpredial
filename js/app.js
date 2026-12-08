@@ -125,7 +125,7 @@
       responsable: 'Quién de la familia lo hace (sin nombres de menores de edad).'
     },
     elemento: {
-      tipo_id: 'Qué es: quebrada, camino, nacimiento, vivienda… En la finca soñada: cerca viva, barrera viva, aislamiento, división de potreros.',
+      tipo_id: 'Qué es: quebrada, camino, nacimiento, vivienda, cerca muerta o eléctrica… En la finca soñada: cerca viva, cerca eléctrica, barrera viva, aislamiento, división de potreros.',
       nombre: 'Nombre local si tiene (ej.: quebrada La Ceiba).',
       permanencia: 'Para el agua: ¿corre todo el año (permanente) o solo en invierno (intermitente)?',
       estado: 'Cómo está hoy.'
@@ -1138,16 +1138,17 @@
   const COLOR_GRUPO = { 'Hídrico': '#1e88e5', 'Vial': '#8d5524', 'Infraestructura': '#37474f', 'Otro': '#7e57c2',
     'Riesgo': '#c62828', 'Conflicto de uso': '#ef6c00' };
   const COLOR_HMP = { 'Cerca viva': '#2e7d32', 'Barrera viva': '#9e9d24', 'Aislamiento de área de conservación': '#00838f',
-    'División de potreros con árboles': '#6d4c41' };
+    'División de potreros con árboles': '#6d4c41', 'Cerca eléctrica': '#f9a825' };
   const colorElemento = (e) => COLOR_HMP[e.tipo] || COLOR_GRUPO[e.grupo] || '#7e57c2';
 
   // ---------- Símbolos de las cercas: arbolitos (cerca viva, división de potreros), arbustos
-  // (barrera viva) y estacones (cerca muerta de alambre, aislamiento). Se reparten a lo largo
+  // (barrera viva), estacones (cerca muerta de alambre, aislamiento) y rayos (cerca eléctrica). Se reparten a lo largo
   // de la línea cada tantos píxeles, y se vuelven a repartir al acercar o alejar el mapa.
   function simboloDe(e) {
     const t = (e.tipo || '').toLowerCase();
     if (/cerca viva|divisi[oó]n de potreros/.test(t)) return 'arbol';
     if (/barrera viva/.test(t)) return 'arbusto';
+    if (/el[eé]ctrica/.test(t)) return 'rayo';
     if (/cerca muerta|alambre|cerca \/ lindero|aislamiento/.test(t)) return 'estacon';
     return null;
   }
@@ -1160,9 +1161,11 @@
       <circle cx="6" cy="6" r="4.8" fill="#9e9d24" stroke="${sel ? AMARILLO : '#ffffff'}" stroke-width="1.2"/></svg>` }),
     estacon: (sel) => ({ w: 8, h: 16, ax: 4, ay: 13, html: `<svg width="8" height="16" viewBox="0 0 8 16" aria-hidden="true">
       <rect x="1.5" y="1" width="5" height="14" rx="1" fill="#6d4c41" stroke="${sel ? AMARILLO : '#ffffff'}" stroke-width="1"/>
-      <rect x="1.5" y="1" width="5" height="2.5" fill="#3e2723"/></svg>` })
+      <rect x="1.5" y="1" width="5" height="2.5" fill="#3e2723"/></svg>` }),
+    rayo: (sel) => ({ w: 12, h: 16, ax: 6, ay: 8, html: `<svg width="12" height="16" viewBox="0 0 12 16" aria-hidden="true">
+      <path d="M7.5 0.8 L1.5 9 H5.5 L4.2 15.2 L10.5 6.6 H6.4 Z" fill="#fdd835" stroke="${sel ? AMARILLO : '#5d4037'}" stroke-width="1" stroke-linejoin="round"/></svg>` })
   };
-  const PASO_SIMBOLO = { arbol: 34, arbusto: 18, estacon: 20 };
+  const PASO_SIMBOLO = { arbol: 34, arbusto: 18, estacon: 20, rayo: 28 };
   function pintarSimbolos() {
     if (!map || !capaSimbolos) return;
     capaSimbolos.clearLayers();
@@ -1380,13 +1383,13 @@
       if (prop && e.geometria === 'linea') {
         L.geoJSON(e.geojson, { style: { color: '#ffffff', weight: sel ? 10 : 8, opacity: 0.9 }, interactive: false }).addTo(capaElementos);
       }
-      // Cercas: línea delgada con arbolitos (vivas) o estacones (muertas, de alambre)
+      // Cercas: línea delgada con arbolitos (vivas), estacones (muertas, de alambre) o rayos (eléctrica)
       const sim = e.geometria === 'linea' ? simboloDe(e) : null;
       if (sim) lineasConSimbolo.push({ geojson: e.geojson, sim, sel });
       const estilo = e.geometria === 'area'
         ? { color: sel ? AMARILLO : color, weight: sel ? 4 : 2, dashArray: '6 4', fillColor: color, fillOpacity: sel ? 0.35 : 0.25 }
         : sim
-        ? { color: sel ? AMARILLO : (sim === 'estacon' ? '#4e342e' : '#2e7d32'), weight: sel ? 4 : 2.5, dashArray: null }
+        ? { color: sel ? AMARILLO : (sim === 'estacon' ? '#4e342e' : sim === 'rayo' ? '#f9a825' : '#2e7d32'), weight: sel ? 4 : (sim === 'rayo' ? 3 : 2.5), dashArray: sim === 'rayo' ? '6 3' : null }
         : { color: sel ? AMARILLO : color, weight: sel ? 6 : (prop ? 4.5 : 3.5),
           dashArray: prop ? '10 6' : (e.grupo === 'Vial' ? '8 5' : (e.permanencia === 'Intermitente' ? '3 5' : null)) };
       const capa = L.geoJSON(e.geojson, {
@@ -1526,8 +1529,8 @@
     };
     if (tipo === 'elemento-linea' || tipo === 'elemento-linea-prop') {
       barra(tipo === 'elemento-linea-prop'
-        ? 'Marque la <b>línea propuesta</b> (cerca viva, barrera viva, aislamiento, división de potreros). Termine con clic en el último punto.'
-        : 'Marque los puntos de la <b>línea</b> (vía, río, quebrada, cerca…). Termine con clic en el último punto. ' +
+        ? 'Marque la <b>línea propuesta</b> (cerca viva, cerca eléctrica, barrera viva, aislamiento, división de potreros). Termine con clic en el último punto.'
+        : 'Marque los puntos de la <b>línea</b> (vía, río, quebrada, cerca muerta o eléctrica…). Termine con clic en el último punto. ' +
         'Lo que quede fuera del predio se recorta.', [
         ['Terminar', () => { try { map.pm.Draw.Line._finishShape(); } catch (e) { /* nada */ } }, 'btn-primario'],
         ['↶ Deshacer', () => { try { map.pm.Draw.Line._removeLastVertex(); } catch (e) { /* nada */ } }],

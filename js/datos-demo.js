@@ -41,7 +41,8 @@ window.SIP_DEMO = (function () {
     ['Pendiente fuerte','punto','Riesgo'],['Zona que se inunda','punto','Riesgo'],['Deslizamiento','punto','Riesgo'],
     ['Agrietamiento','punto','Riesgo'],['Conflicto de uso','punto','Conflicto de uso'],
     ['Área de pendiente fuerte','area','Riesgo'],['Área que se inunda','area','Riesgo'],['Área de deslizamiento','area','Riesgo'],
-    ['Área en conflicto de uso','area','Conflicto de uso'],['Otro (área)','area','Otro']
+    ['Área en conflicto de uso','area','Conflicto de uso'],['Otro (área)','area','Otro'],
+    ['Cerca eléctrica','linea','Infraestructura']
   ].map(([nombre, geometria, grupo], i) => ({ id: i + 1, nombre, geometria, grupo }));
 
   const tenencias = ['Propietario','Poseedor','Arrendatario','Comodato','Usufructo',
