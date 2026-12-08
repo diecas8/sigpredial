@@ -5508,6 +5508,7 @@
 
   async function abrirTablero() {
     if (S.modoGeom || S.editando) return aviso('Termine o cancele la edición antes de abrir el tablero.', true);
+    if (!$('#alertasDatos').hidden) cerrarAlertas();
     $('.cuerpo').hidden = true;
     $('#tablero').hidden = false;
     const b = $('#btnTablero');
@@ -5708,6 +5709,195 @@
         Datos personales protegidos (Ley 1581 de 2012).</p>
     </div>
     <div id="tbTip" class="tb-tip" hidden></div>`;
+  }
+
+  // ===================== ALERTAS DE CALIDAD DE DATOS (sql/67) =====================
+  // Tablero aparte: datos raros o que no concuerdan en el plan de acción, los lotes y la ficha.
+  // Cada usuario ve solo los municipios que tiene asignados (la base filtra con ve_mpio).
+  const AL = { datos: null, dpto: '', tec: '', grav: '', regla: '', predio: '' };
+  const COLOR_GRAV = { Alta: 'var(--st-rojo)', Media: 'var(--st-amarillo)', Baja: '#9a9484' };
+  const ORDEN_GRAV = { Alta: 1, Media: 2, Baja: 3 };
+
+  async function abrirAlertas() {
+    if (S.modoGeom || S.editando) return aviso('Termine o cancele la edición antes de abrir las alertas.', true);
+    if (!$('#tablero').hidden) cerrarTablero();
+    $('.cuerpo').hidden = true;
+    $('#alertasDatos').hidden = false;
+    const b = $('#btnAlertas');
+    b.textContent = '🗺 Volver al mapa'; b.setAttribute('aria-pressed', 'true');
+    await cargarAlertas();
+  }
+  function cerrarAlertas() {
+    $('#alertasDatos').hidden = true;
+    $('.cuerpo').hidden = false;
+    const b = $('#btnAlertas');
+    b.textContent = '⚠ Alertas'; b.setAttribute('aria-pressed', 'false');
+    setTimeout(() => map.invalidateSize(), 50);
+  }
+  async function cargarAlertas() {
+    const el = $('#alertasDatos');
+    if (!AL.datos) el.innerHTML = '<div class="tb-cargando">Revisando los datos…</div>';
+    try {
+      AL.datos = await api.alertasDatos();
+      renderAlertas();
+    } catch (e) {
+      el.innerHTML = `<div class="tb-cargando"><p class="error">No se pudieron calcular las alertas: ${esc(e.message)}</p>
+        <button class="btn btn-borde" data-al="actualizar">Reintentar</button></div>`;
+    }
+  }
+
+  function filtrarAlertas(sin) {
+    return (AL.datos.alertas || []).filter((a) => (!AL.dpto || a.cod_dpto === AL.dpto)
+      && (sin === 'tec' || !AL.tec || a.tecnico === AL.tec)
+      && (!AL.grav || a.gravedad === AL.grav)
+      && (sin === 'regla' || !AL.regla || a.regla === AL.regla)
+      && (sin === 'predio' || sin === 'tec' || sin === 'regla' || !AL.predio || a.cod_predio === AL.predio));
+  }
+
+  function barrasAlertas(filas, campo, activo) {
+    if (!filas.length) return '<p class="sin-datos">No hay alertas con estos filtros.</p>';
+    const max = Math.max(...filas.map((f) => f.total));
+    return `<div class="barras-h">${filas.map((f) => {
+      const seg = ['Alta', 'Media', 'Baja'].filter((g) => f[g]).map((g) =>
+        `<span class="al-seg" style="width:${(100 * f[g] / max).toFixed(2)}%;background:${COLOR_GRAV[g]}"></span>`).join('');
+      const tip = `<b>${esc(f.nombre)}</b><br>${['Alta', 'Media', 'Baja'].filter((g) => f[g]).map((g) => `${g}: ${f[g]}`).join(' · ')}`;
+      return `<button type="button" class="bh-fila al-fila${activo && activo !== f.nombre ? ' al-apagada' : ''}" data-al="${campo}" data-v="${esc(f.nombre)}" data-tip="${esc(tip)}">
+        <span class="bh-etq">${esc(f.nombre)}</span><span class="bh-pista al-pista">${seg}</span><span class="bh-val">${f.total}</span></button>`;
+    }).join('')}</div>`;
+  }
+
+  function agrupar(lista, clave) {
+    const m = new Map();
+    lista.forEach((a) => {
+      const k = a[clave];
+      if (!m.has(k)) m.set(k, { nombre: k, Alta: 0, Media: 0, Baja: 0, total: 0, a });
+      const o = m.get(k); o[a.gravedad] += 1; o.total += 1;
+    });
+    return [...m.values()];
+  }
+
+  function renderAlertas() {
+    const d = AL.datos;
+    const hora = new Date(d.generado).toLocaleString('es-CO', { dateStyle: 'medium', timeStyle: 'short' });
+    const todas = d.alertas || [];
+    const dptos = [...new Map(todas.map((a) => [a.cod_dpto, (T.dptos || []).find((x) => x[0] === a.cod_dpto)?.[1]
+      || ({ 18: 'Caquetá', 50: 'Meta' })[a.cod_dpto] || a.cod_dpto])).entries()].sort();
+    const tecs = [...new Set(todas.filter((a) => !AL.dpto || a.cod_dpto === AL.dpto).map((a) => a.tecnico))].sort((x, y) => x.localeCompare(y));
+    const reglas = (d.reglas || []).map((r) => r.regla).filter((r) => todas.some((a) => a.regla === r));
+    const sel = (attr, valor, todosTxt, ops) => `<select data-al-f="${attr}"><option value="">${todosTxt}</option>
+      ${ops.map(([v, t]) => `<option value="${esc(v)}"${v === valor ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select>`;
+
+    const f = filtrarAlertas();
+    const cuenta = (g) => f.filter((a) => a.gravedad === g).length;
+    const nPred = new Set(f.map((a) => a.cod_predio)).size;
+    const kpi = (etq, val, det, color) => `<div class="kpi"${color ? ` style="border-top-color:${color}"` : ''}><span>${etq}</span><b>${val}</b><small>${det || '&nbsp;'}</small></div>`;
+
+    const porTec = agrupar(filtrarAlertas('tec'), 'tecnico').sort((x, y) => y.Alta - x.Alta || y.total - x.total);
+    const porRegla = agrupar(filtrarAlertas('regla'), 'regla')
+      .sort((x, y) => ORDEN_GRAV[x.a.gravedad] - ORDEN_GRAV[y.a.gravedad] || y.total - x.total);
+    const porPredio = agrupar(filtrarAlertas('predio'), 'cod_predio').sort((x, y) => y.Alta - x.Alta || y.total - x.total || x.nombre.localeCompare(y.nombre));
+    const como = new Map((d.reglas || []).map((r) => [r.regla, r.como_corregir]));
+    const predioSel = AL.predio ? todas.find((a) => a.cod_predio === AL.predio) : null;
+    const chipG = (g) => `<button type="button" class="al-chip${AL.grav && AL.grav !== g ? ' al-apagada' : ''}" data-al="grav" data-v="${g}" aria-pressed="${AL.grav === g}">
+      <i style="background:${COLOR_GRAV[g]}"></i>${g}</button>`;
+    const punto = (g) => `<span class="al-g"><i style="background:${COLOR_GRAV[g]}"></i>${g}</span>`;
+
+    $('#alertasDatos').innerHTML = `<div class="tb">
+      <div class="tb-cab">
+        <div><h1>Alertas de calidad de datos</h1>
+          <p class="tb-sub">Revisado: ${esc(hora)} · Datos raros o que no concuerdan en el plan de acción, los lotes y la ficha del predio.
+            Al corregir en el portal y pulsar «Actualizar», la alerta desaparece.</p></div>
+        <div class="tb-acciones">
+          <button class="btn btn-borde btn-peq" data-al="actualizar">↻ Actualizar</button>
+          <button class="btn btn-borde btn-peq" data-al="imprimir">🖨 Imprimir o PDF</button></div>
+      </div>
+      <div class="al-filtros">
+        ${dptos.length > 1 ? `<label class="tb-filtro">Departamento ${sel('dpto', AL.dpto, 'Todos', dptos)}</label>` : ''}
+        ${tecs.length > 1 ? `<label class="tb-filtro">Técnico ${sel('tec', AL.tec, 'Todos', tecs.map((t) => [t, t]))}</label>` : ''}
+        <label class="tb-filtro">Alerta ${sel('regla', AL.regla, 'Todas', reglas.map((r) => [r, r]))}</label>
+        <span class="al-chips">${chipG('Alta')}${chipG('Media')}${chipG('Baja')}</span>
+        ${AL.dpto || AL.tec || AL.grav || AL.regla || AL.predio ? '<button class="btn btn-borde btn-peq" data-al="limpiar">Quitar filtros</button>' : ''}
+      </div>
+      ${predioSel ? `<p class="al-sel">Predio elegido: <b>${esc(predioSel.predio)}</b> (${esc(predioSel.cod_predio)}) · ${esc(predioSel.municipio)}
+        <button class="btn btn-acento btn-peq" data-al="abrir" data-productor="${esc(predioSel.productor_id)}" data-predio="${esc(predioSel.predio_id)}">Abrir el predio para corregir</button>
+        <button class="btn btn-borde btn-peq" data-al="predio" data-v="${esc(predioSel.cod_predio)}">Ver todos</button></p>` : ''}
+      <div class="kpis">
+        ${kpi('Alertas', num(f.length, 0), `en ${num(nPred, 0)} predio${nPred === 1 ? '' : 's'}`)}
+        ${kpi('Gravedad alta', num(cuenta('Alta'), 0), 'corregir primero', COLOR_GRAV.Alta)}
+        ${kpi('Gravedad media', num(cuenta('Media'), 0), 'datos incompletos o mal puestos', COLOR_GRAV.Media)}
+        ${kpi('Gravedad baja', num(cuenta('Baja'), 0), 'para completar', COLOR_GRAV.Baja)}
+      </div>
+      <div class="tb-rejilla-2">
+        <section class="tarjeta"><div class="tarjeta-cab"><h2>Alertas por técnico</h2></div>
+          <p class="sin-datos">Clic en un técnico para ver solo sus alertas.</p>${barrasAlertas(porTec, 'tec', AL.tec)}</section>
+        <section class="tarjeta"><div class="tarjeta-cab"><h2>Alertas por tipo</h2></div>
+          <p class="sin-datos">El color indica la gravedad. Clic en un tipo para filtrarlo.</p>${barrasAlertas(porRegla, 'regla', AL.regla)}</section>
+      </div>
+      <section class="tarjeta"><div class="tarjeta-cab"><h2>Predios para revisar</h2></div>
+        <p class="sin-datos">Ordenados por alertas de gravedad alta y luego por total. Clic en un predio para ver sus alertas.</p>
+        ${porPredio.length ? `<div class="al-tw"><table class="tabla tb-tabla"><thead><tr><th>Predio</th><th>Código</th><th>Municipio</th><th>Técnico</th>
+          <th class="num">Alta</th><th class="num">Media</th><th class="num">Baja</th><th class="num">Total</th></tr></thead><tbody>
+          ${porPredio.map((p) => `<tr class="al-clic${p.nombre === AL.predio ? ' al-tr-sel' : ''}" data-al="predio" data-v="${esc(p.nombre)}">
+            <td>${esc(p.a.predio)}</td><td>${esc(p.nombre)}</td><td>${esc(p.a.municipio)}</td><td>${esc(p.a.tecnico)}</td>
+            <td class="num">${p.Alta || ''}</td><td class="num">${p.Media || ''}</td><td class="num">${p.Baja || ''}</td><td class="num">${p.total}</td></tr>`).join('')}
+          </tbody></table></div>` : '<p class="sin-datos">Sin alertas.</p>'}</section>
+      <section class="tarjeta"><div class="tarjeta-cab"><h2>Detalle de alertas · ${num(f.length, 0)}</h2></div>
+        <p class="sin-datos">Cada fila es un dato para revisar: dónde está (lote o línea), la acción, qué pasa y cómo corregirlo. «Abrir» lleva al predio en el mapa.</p>
+        ${f.length ? `<div class="al-tw"><table class="tabla tb-tabla al-detalle"><thead><tr><th>Gravedad</th><th>Predio</th><th>Técnico</th><th>Alerta</th>
+          <th>Dónde</th><th>Acción</th><th>Qué pasa</th><th>Cómo corregir</th><th></th></tr></thead><tbody>
+          ${f.map((a) => `<tr><td>${punto(a.gravedad)}</td><td>${esc(a.predio)}<br><small>${esc(a.cod_predio)} · ${esc(a.municipio)}</small></td>
+            <td>${esc(a.tecnico)}</td><td>${esc(a.regla)}</td><td>${esc(a.donde || 'Predio')}</td><td>${esc(a.accion)}</td>
+            <td>${esc(a.detalle)}</td><td>${esc(como.get(a.regla) || '')}</td>
+            <td><button class="btn btn-borde btn-peq" data-al="abrir" data-productor="${esc(a.productor_id)}" data-predio="${esc(a.predio_id)}">Abrir</button></td></tr>`).join('')}
+          </tbody></table></div>` : '<p class="sin-datos">No hay alertas con estos filtros.</p>'}</section>
+      <details class="tarjeta al-reglas"><summary>Qué revisa cada alerta y cómo corregirla</summary>
+        <table class="tabla tb-tabla"><thead><tr><th>Gravedad</th><th>Tema</th><th>Alerta</th><th>Qué revisa</th><th>Cómo corregir</th></tr></thead><tbody>
+        ${(d.reglas || []).map((r) => `<tr><td>${punto(r.gravedad)}</td><td>${esc(r.categoria)}</td><td>${esc(r.regla)}</td>
+          <td>${esc(r.que_revisa)}</td><td>${esc(r.como_corregir)}</td></tr>`).join('')}</tbody></table></details>
+      <p class="tb-pie">Sigpredial ${VERSION} · Corporación Biocomercio Sostenible · Información con fines de gestión del proyecto.
+        Datos personales protegidos (Ley 1581 de 2012).</p>
+    </div>
+    <div id="alTip" class="tb-tip" hidden></div>`;
+  }
+
+  function eventosAlertas() {
+    const el = $('#alertasDatos');
+    el.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-al]');
+      if (!b) return;
+      const a = b.dataset.al, v = b.dataset.v || '';
+      if (a === 'actualizar') return cargarAlertas();
+      if (a === 'imprimir') return window.print();
+      if (a === 'abrir') {
+        cerrarAlertas();
+        if ($('.cuerpo').classList.contains('sin-izq')) alternarPanel();
+        return navegar(() => abrirProductor(b.dataset.productor, b.dataset.predio));
+      }
+      if (a === 'limpiar') Object.assign(AL, { dpto: '', tec: '', grav: '', regla: '', predio: '' });
+      else if (a === 'grav' || a === 'tec' || a === 'regla' || a === 'predio') AL[a] = AL[a] === v ? '' : v;
+      renderAlertas();
+      if (a === 'predio' && AL.predio) el.scrollTo({ top: 0 });
+    });
+    el.addEventListener('change', (e) => {
+      const s = e.target.closest('[data-al-f]');
+      if (!s) return;
+      AL[s.dataset.alF] = s.value;
+      if (s.dataset.alF === 'dpto') AL.tec = '';
+      AL.predio = '';
+      renderAlertas();
+    });
+    el.addEventListener('mousemove', (e) => {
+      const z = e.target.closest('[data-tip]');
+      const tip = $('#alTip');
+      if (!tip) return;
+      if (!z) { tip.hidden = true; return; }
+      tip.innerHTML = z.dataset.tip;
+      tip.hidden = false;
+      const r = el.getBoundingClientRect();
+      let x = e.clientX - r.left + el.scrollLeft + 14, y = e.clientY - r.top + el.scrollTop + 14;
+      if (x + tip.offsetWidth > el.clientWidth + el.scrollLeft - 8) x -= tip.offsetWidth + 28;
+      tip.style.left = x + 'px'; tip.style.top = y + 'px';
+    });
   }
 
   function ocultarTip() { const tip = $('#tbTip'); if (tip) tip.hidden = true; }
@@ -5959,6 +6149,7 @@
     $('#btnRecientes').addEventListener('click', listarRecientes);
     $('#btnPorCorregir').addEventListener('click', () => listarPorCorregir());
     $('#btnTablero').addEventListener('click', () => ($('#tablero').hidden ? abrirTablero() : cerrarTablero()));
+    $('#btnAlertas').addEventListener('click', () => ($('#alertasDatos').hidden ? abrirAlertas() : cerrarAlertas()));
     $('#btnExcel').addEventListener('click', (e) => descargarExcel(e.currentTarget));
     $('#btnPlanchas').addEventListener('click', (e) => prepararCampo(e.currentTarget));
     iniciarCampo();
@@ -5974,6 +6165,7 @@
     $('#lnkDatos').addEventListener('click', () => avisoDatos(true));
     iniciarPreguntas();
     eventosTablero();
+    eventosAlertas();
     $('#btnErroresKobo').addEventListener('click', listarErroresKobo);
     $('#btnCorrecciones').addEventListener('click', async () => { await contarCorrecciones(); listarCorrecciones(); });
     $('#btnPruebasKobo').addEventListener('click', async () => { await contarPruebasKobo(); listarPruebasKobo(false); });

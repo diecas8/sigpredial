@@ -275,6 +275,8 @@
 
       // Tablero de avance (indicadores filtrados por los departamentos del usuario)
       async tablero(codDpto) { return ok(await sb.rpc('tablero', { p_dpto: codDpto || null })); },
+      // Alertas de calidad de datos (sql/67): la base filtra por los municipios del usuario
+      async alertasDatos(codDpto) { return ok(await sb.rpc('alertas_datos', { p_dpto: codDpto || null })); },
       async guardarMeta(codDpto, predios, hectareas) {
         return ok(await sb.from('meta_departamento').upsert({ cod_dpto: codDpto, predios, hectareas,
           actualizado_en: new Date().toISOString() }));
@@ -1401,6 +1403,7 @@
       async zarpLotes() { return espera([]); },
       async soyEquipoAnexo4() { return espera(true); },
       async tablero(codDpto) { return espera(tableroDemo(codDpto)); },
+      async alertasDatos() { return espera({ generado: new Date().toISOString(), reglas: [], alertas: [] }); },
       async guardarMeta(codDpto, predios, hectareas) {
         D.metas = D.metas || {}; D.metas[codDpto] = { predios, hectareas }; return espera();
       },

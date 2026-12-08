@@ -15,7 +15,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
   <link rel="stylesheet" href="https://unpkg.com/@geoman-io/leaflet-geoman-free@2.17.0/dist/leaflet-geoman.css">
-  <link rel="stylesheet" href="css/estilos.css?v=20261207b">
+  <link rel="stylesheet" href="css/estilos.css?v=20261208a">
 </head>
 <body>
 
@@ -73,6 +73,7 @@
       </div>
       <div class="barra-usuario">
         <button id="btnTablero" class="btn btn-claro btn-peq" aria-pressed="false" title="Indicadores de avance del proyecto">📊 Tablero</button>
+        <button id="btnAlertas" class="btn btn-claro btn-peq" aria-pressed="false" title="Datos raros o que no concuerdan, para que cada técnico los revise y corrija">⚠ Alertas</button>
         <button id="btnExcel" class="btn btn-claro btn-peq" title="Descargar en Excel los predios, usos del suelo, finca soñada y plan de acción que usted puede ver">📥 Excel</button>
         <span id="etiquetaDemo" class="chip chip-naranja" hidden>Demostración</span>
         <span id="chipSinRed" class="chip chip-sinred" hidden title="Sin internet: lo que guarde queda en este equipo y se envía cuando vuelva la señal.">Sin internet</span>
@@ -171,6 +172,8 @@
 
     <!-- Tablero de avance -->
     <section id="tablero" class="tablero" hidden aria-label="Tablero de avance"></section>
+    <!-- Alertas de calidad de datos -->
+    <section id="alertasDatos" class="tablero" hidden aria-label="Alertas de calidad de datos"></section>
   </div>
 
   <!-- ===================== AVISO DE DATOS PERSONALES ===================== -->
@@ -254,13 +257,13 @@
   <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/shpjs@6.2.0/dist/shp.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@tmcw/togeojson@7.1.2/dist/togeojson.umd.js"></script>
-  <script src="js/config.js?v=20261207b"></script>
-  <script src="js/datos-demo.js?v=20261207b"></script>
-  <script src="js/api.js?v=20261207b"></script>
-  <script src="js/ficha.js?v=20261207b"></script>
-  <script src="js/mapas.js?v=20261207b"></script>
-  <script src="js/visita1-campos.js?v=20261207b"></script>
-  <script src="js/preguntas.js?v=20261207b"></script>
-  <script src="js/app.js?v=20261207b"></script>
+  <script src="js/config.js?v=20261208a"></script>
+  <script src="js/datos-demo.js?v=20261208a"></script>
+  <script src="js/api.js?v=20261208a"></script>
+  <script src="js/ficha.js?v=20261208a"></script>
+  <script src="js/mapas.js?v=20261208a"></script>
+  <script src="js/visita1-campos.js?v=20261208a"></script>
+  <script src="js/preguntas.js?v=20261208a"></script>
+  <script src="js/app.js?v=20261208a"></script>
 </body>
 </html>
