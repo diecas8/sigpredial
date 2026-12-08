@@ -522,7 +522,7 @@ details.todas summary { cursor: pointer; font-weight: 600; color: var(--verde, #
   .tb-rejilla-2 { grid-template-columns: 1fr; }
   .kpi b { font-size: 1.5rem; }
   .tb-tabla { font-size: .82rem; }
-  #btnTablero { padding: .3rem .5rem; }
+  #btnTablero, #btnAlertas { padding: .3rem .5rem; }
 }
 
 /* ---------- Impresión del tablero ---------- */
@@ -621,7 +621,7 @@ details.todas summary { cursor: pointer; font-weight: 600; color: var(--verde, #
 body.modo-campo { overflow: hidden; }
 body.modo-campo .barra, body.modo-campo .pestanas, body.modo-campo .migas, body.modo-campo .divisor,
 body.modo-campo .control-mapa, body.modo-campo .leaflet-control-zoom, body.modo-campo .pie-app,
-body.modo-campo .btn-panel, body.modo-campo #tablero { display: none !important; }
+body.modo-campo .btn-panel, body.modo-campo #tablero, body.modo-campo #alertasDatos, body.modo-campo #btnAlertas { display: none !important; }
 
 body.modo-campo .campo-cab {
   display: flex; align-items: center; gap: 6px; position: fixed; top: 0; left: 0; right: 0; height: 52px;
@@ -895,3 +895,26 @@ textarea::placeholder { color: #9aa596; font-style: italic; opacity: 1; }
 .revision-barra .rev-nav span { font-size: .85rem; color: var(--suave); white-space: nowrap; }
 .revision-barra .rev-nav .btn { white-space: nowrap; padding: 4px 8px; flex: 0 0 auto; }
 .revision-barra { align-content: start; }
+
+/* ---------- Alertas de calidad de datos (sql/67) ---------- */
+.al-filtros { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 10px; }
+.al-chips { display: inline-flex; gap: 6px; }
+.al-chip { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--linea); background: var(--papel); border-radius: 999px;
+  padding: .25rem .7rem; font: inherit; font-size: .85rem; cursor: pointer; }
+.al-chip i, .al-g i { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+.al-apagada { opacity: .4; }
+.al-g { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.al-fila { width: 100%; border: 0; background: none; font: inherit; text-align: left; cursor: pointer; color: inherit; }
+.al-pista { display: flex; }
+.al-seg { display: block; height: 100%; }
+.al-seg:last-child { border-radius: 0 4px 4px 0; }
+.al-tw { overflow: auto; max-height: 520px; }
+.al-tw thead th { position: sticky; top: 0; z-index: 1; }
+.al-clic { cursor: pointer; }
+.al-clic:hover { background: rgba(69, 106, 62, .06); }
+.al-tr-sel { outline: 2px solid var(--verde-700); outline-offset: -2px; }
+.al-detalle td { vertical-align: top; font-size: .86rem; }
+.al-detalle small { color: var(--suave); }
+.al-sel { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; background: var(--verde-100); border-radius: var(--radio); padding: .5rem .8rem; margin: 0 0 10px; }
+.al-reglas summary { cursor: pointer; font-weight: 600; }
+@media print { .al-tw { max-height: none; overflow: visible; } .al-detalle td:last-child, .al-detalle th:last-child, .al-filtros { display: none; } }
