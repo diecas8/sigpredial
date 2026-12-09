@@ -2475,12 +2475,15 @@
 
   // ---------- Permisos
   // Rol de consulta: ve su departamento (o todos) pero no crea, cambia ni borra nada (sql/43)
-  const soloConsulta = () => !api.demo && !!S.perfil && S.perfil.rol === 'consulta';
+  const rolConsulta = () => !api.demo && !!S.perfil && S.perfil.rol === 'consulta';
+  // Predio de prueba (sql/71): ahí el usuario de consulta sí puede ensayar lotes, elementos, finca soñada y plan
+  const enPrueba = () => !!(S.predio && S.predio.es_prueba && S.tab !== 'productor');
+  const soloConsulta = () => rolConsulta() && !enPrueba();
   const ACCIONES_LECTURA = ['ficha', 'abrir-ficha', 'ver-determinantes', 'ver-zonificacion', 'ver-suelos', 'ver-posibilidades', 'ver-pendiente', 'ver-plancha', 'ver-predio',
     'ver-pruebas', 'ver-todas-visita1', 'excel-visita1', 'excel-predio', 'mapas-predio', 'excel-anexo4', 'imprimir', 'corr-mapa', 'actual', 'ambos', 'cancelar'];
   function marcarConsulta() {
     document.body.classList.toggle('solo-consulta', soloConsulta());
-    if (!soloConsulta() || document.getElementById('estiloConsulta')) return;
+    if (!rolConsulta() || document.getElementById('estiloConsulta')) return;
     const st = document.createElement('style');
     st.id = 'estiloConsulta';
     const escritura = ['editar', 'guardar', 'dibujar', 'dibujar-existente', 'editar-forma', 'borrar-accion', 'borrar-elemento',
@@ -2495,6 +2498,7 @@
   function puedeEditar(reg) {
     if (api.demo) return true;
     if (soloConsulta()) return false;
+    if (rolConsulta()) return enPrueba();   // en el predio de prueba puede tocar todo lo del predio
     if (!reg || !reg.id) return true;
     if (S.perfil && ['coordinador', 'admin'].includes(S.perfil.rol)) return true;
     // Predios cargados de Kobo o de la línea base no tienen creador: los trabaja el técnico del
@@ -2580,6 +2584,7 @@
   // ======================================================================
   function render() {
     recordarUltimo();
+    marcarConsulta();
     // Al entrar a la finca soñada o al plan se muestra lo propuesto; al volver a Lotes, lo actual
     if (S.tab !== S.tabMapa) {
       S.tabMapa = S.tab;
@@ -2673,16 +2678,21 @@
       `<button class="pestana" role="tab" data-tab="${k}" aria-selected="${S.tab === k}"${hab ? '' : ' disabled'}>${txt}</button>`).join('');
   }
 
+  function avisoPrueba() {
+    return enPrueba() ? `<p class="aviso aviso-prueba">🧪 <b>Predio de prueba.</b> Ensaye aquí sin miedo: lo que haga no cuenta en
+      el tablero, las alertas ni los reportes, y los técnicos no lo ven. La vereda es de relleno.</p>` : '';
+  }
   function renderContenido() {
     const el = $('#contenido');
     if (!S.productor) return;
     if (S.tab === 'productor') el.innerHTML = vistaProductor();
-    else if (S.tab === 'predio') el.innerHTML = vistaPredio();
+    else if (S.tab === 'predio') el.innerHTML = avisoPrueba() + vistaPredio();
     else if (S.tab === 'elementos') el.innerHTML = vistaElementos();
     else if (S.tab === 'carac') el.innerHTML = vistaCaracterizacion();
     else if (S.tab === 'finca' && S.pps) el.innerHTML = vistaFinca();
     else if (S.tab === 'plan' && S.pps) el.innerHTML = vistaPlan();
     else el.innerHTML = vistaLotes();
+    if (enPrueba() && S.tab !== 'predio') el.insertAdjacentHTML('afterbegin', avisoPrueba());
     conectarFormulario();
   }
 
@@ -4121,6 +4131,10 @@
 
   async function accion(btn) {
     const a = btn.dataset.accion, tipo = btn.dataset.tipo;
+    if (rolConsulta() && enPrueba() && ['nuevo-predio', 'borrar-predio', 'corr-aprobar', 'corr-aprobar-todas', 'corr-rechazar',
+      'editar-metas', 'reprocesar', 'validar-vereda', 'borrar-encuesta', 'quitar-plancha', 'archivo-plancha', 'usar-archivo'].includes(a)) {
+      return aviso('En el predio de prueba puede ensayar lotes, elementos, finca soñada y plan de acción, pero no esto.', true);
+    }
     if (soloConsulta() && !ACCIONES_LECTURA.includes(a)) {
       return aviso('Su usuario es solo de consulta: puede ver la información, pero no crear, cambiar ni borrar.', true);
     }
@@ -4939,6 +4953,63 @@
     btn.disabled = false; btn.textContent = txt;
   }
 
+  // ---------- Determinantes y zonificación de todos los predios (sql/71), para el diagnóstico
+  async function descargarDeterminantes(btn) {
+    const txt = btn.textContent;
+    btn.disabled = true; btn.textContent = '⏳ Calculando…';
+    try {
+      const [X, filas] = await Promise.all([cargarXLSX(), api.determinantesResumen(T.dpto)]);
+      if (!filas.length) { aviso('No hay determinantes para los predios que usted ve.', true); return; }
+      const cat = (f) => (f.tipo === 'Zonificación' ? catBTZA(f.categoria) : f.categoria);
+      const n = (v) => (v == null || v === '' ? null : Number(v));
+      const base = ['Departamento', 'Municipio', 'Vereda', 'Código predio', 'Finca', 'Límite', 'Área del predio (ha)'];
+      const fila0 = (f) => [f.departamento, f.municipio, f.vereda, f.cod_predio, f.finca, f.estado_limite, n(f.area_predio_ha)];
+      const larga = (tipo) => [base.concat(tipo === 'Zonificación' ? ['Categoría', 'Área en el predio (ha)', '% del predio', 'Fuente']
+        : ['Determinante', 'Categoría', 'Nivel', 'Área en el predio (ha)', '% del predio', 'Fuente'])]
+        .concat(filas.filter((f) => f.tipo === tipo).map((f) => fila0(f).concat(tipo === 'Zonificación'
+          ? [cat(f), n(f.area_ha), n(f.pct_predio), f.fuente]
+          : [f.grupo, f.categoria && f.categoria !== f.grupo ? f.categoria : null, f.nivel, n(f.area_ha), n(f.pct_predio), f.fuente])));
+      // Cuadro: una fila por predio y una columna por categoría o determinante, con el % del predio
+      const cuadro = (tipo, clave) => {
+        const sel = filas.filter((f) => f.tipo === tipo);
+        const cols = [...new Set(sel.map(clave))].sort((a, b) => a.localeCompare(b, 'es'));
+        const predios = new Map();
+        sel.forEach((f) => {
+          if (!predios.has(f.cod_predio)) predios.set(f.cod_predio, { f, v: {} });
+          const k = clave(f), x = predios.get(f.cod_predio).v;
+          x[k] = f.area_ha == null ? 'en el punto' : Math.min(100, Math.round(((typeof x[k] === 'number' ? x[k] : 0) + n(f.pct_predio || 0)) * 10) / 10);
+        });
+        return [base.concat(cols.map((c) => c + ' (%)'))]
+          .concat([...predios.values()].map(({ f, v }) => fila0(f).concat(cols.map((c) => (v[c] == null ? null : v[c])))));
+      };
+      const wb = X.utils.book_new();
+      const hoy = new Date();
+      const hoja = (aoa, nombre, anchos) => {
+        const ws = X.utils.aoa_to_sheet(aoa);
+        if (anchos) ws['!cols'] = anchos.map((w) => ({ wch: w }));
+        X.utils.book_append_sheet(wb, ws, nombre);
+      };
+      hoja([['Sigpredial · Determinantes y zonificación ambiental por predio'], [],
+        ['Generado', hoy.toLocaleString('es-CO')],
+        ['Alcance', T.dpto ? ((T.dptos || []).find((x) => x[0] === T.dpto) || [])[1] || T.dpto : 'Todos los departamentos que usted ve'],
+        ['Hectáreas', 'Calculadas en Origen Nacional (EPSG:9377) cruzando el límite del predio con cada capa.'],
+        ['Predios sin límite', 'Salen con «en el punto»: la determinante toca el punto GPS, pero no hay hectáreas.'],
+        ['Cruces', 'Si dos determinantes se cruzan, manda la de mayor protección. Los % de capas distintas no se suman.'],
+        ['Escala', 'Capas a escala 1:25.000 a 1:100.000: los bordes son aproximados.'], [],
+        ['Hojas'], ['Zonificación', 'Una fila por predio y categoría de la zonificación ambiental'],
+        ['Cuadro zonificación', 'Una fila por predio y una columna por categoría (% del predio)'],
+        ['Determinantes', 'Una fila por predio y determinante'],
+        ['Cuadro determinantes', 'Una fila por predio y una columna por determinante (% del predio)']], 'Léame', [22, 100]);
+      hoja(larga('Zonificación'), 'Zonificación', [12, 16, 18, 14, 22, 20, 12, 34, 12, 10, 30]);
+      hoja(cuadro('Zonificación', cat), 'Cuadro zonificación');
+      hoja(larga('Determinante'), 'Determinantes', [12, 16, 18, 14, 22, 20, 12, 40, 34, 12, 12, 10, 30]);
+      hoja(cuadro('Determinante', (f) => f.grupo), 'Cuadro determinantes');
+      X.writeFile(wb, `Sigpredial_determinantes_zonificacion_${hoy.toISOString().slice(0, 10)}.xlsx`);
+      aviso('Descargado.');
+    } catch (e) { aviso(e.message, true); }
+    finally { btn.disabled = false; btn.textContent = txt; }
+  }
+
   // ---------- Excel de la Visita 1 por departamento (el del predio abierto). Meta y Caquetá en archivos aparte.
   const NOMBRE_DPTO = { '18': 'Caquetá', '50': 'Meta' };
   async function descargarVisita1(btn, codDpto) {
@@ -5717,6 +5788,7 @@
         <div class="tb-acciones">${filtro}
           <button class="btn btn-borde btn-peq" data-tb="actualizar">↻ Actualizar</button>
           <button class="btn btn-borde btn-peq" data-tb="imprimir">🖨 Imprimir o PDF</button>
+          <button class="btn btn-borde btn-peq" data-tb="determinantes" title="Hectáreas y % de cada determinante y de la zonificación ambiental en cada predio">📥 Determinantes y zonificación</button>
           ${esAdmin() && !api.demo ? '<button class="btn btn-borde btn-peq" data-tb="tablas" title="Tablas limpias, sin datos personales">⬇ Tablas</button>' : ''}</div>
       </div>
       <div class="kpis">
@@ -5966,6 +6038,7 @@
       if (a === 'actualizar') cargarTablero();
       else if (a === 'imprimir') window.print();
       else if (a === 'tablas' && esAdmin()) descargarTablas(b);
+      else if (a === 'determinantes') descargarDeterminantes(b);
       else if (a === 'editar-metas') { T.editandoMetas = true; renderTablero(); }
       else if (a === 'cancelar-metas') { T.editandoMetas = false; renderTablero(); }
       else if (a === 'ver-pendiente') {

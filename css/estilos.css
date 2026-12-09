@@ -213,6 +213,7 @@ h3 { font-size: 1rem; margin: 1rem 0 .5rem; color: var(--verde-700); text-transf
 .dato.alerta { border-left-color: var(--error); }
 .dato.alerta-area { border-left-color: #e08a00; background: #fff8e1; }
 .dato.alerta-area span { color: #8a5300; font-weight: 700; }
+.aviso-prueba { margin-bottom: 10px; background: #e8f4fd; color: #0b3d62; border-left: 4px solid #1e88e5; }
 .aviso-area { margin-bottom: 10px; background: #fff3cd; color: #6b4a00; border-left: 4px solid #e08a00; }
 .marca-alerta { color: #d17a00; font-weight: 700; margin-left: 4px; cursor: help; }
 .nodo.activo .marca-alerta { color: #ffe08a; }
