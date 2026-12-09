@@ -2504,6 +2504,8 @@
   }
   const esAdmin = () => api.demo || (S.perfil && S.perfil.rol === 'admin');
   const esCoordinador = () => api.demo || (S.perfil && ['coordinador', 'admin'].includes(S.perfil.rol));
+  // Ve lo mismo que un coordinador (solo lectura si es «consulta» con seguimiento)
+  const veSeguimiento = () => esCoordinador() || !!(S.perfil && S.perfil.rol === 'consulta' && S.perfil.seguimiento);
   const sinLimite = (p) => p && !p.geojson;
 
   // ---------- Semáforo de calidad (lo calcula la base: productores.revision_predio)
@@ -2931,7 +2933,7 @@
       html += tarjetaPlancha(p);
       html += tarjetaCaracterizacion();
       // La selección del predio (criterios y habilitantes) solo la ven coordinadores y administrador
-      if (S.pps) html += tarjetaContexto() + (esCoordinador() ? tarjetaSeleccion() : '');
+      if (S.pps) html += tarjetaContexto() + (veSeguimiento() ? tarjetaSeleccion() : '');
       if (p.vereda && p.vereda_validada === false) {
         html += `<p class="aviso">La vereda <b>${esc(p.vereda)}</b> está <b>por validar</b>: la agregó un técnico o viene
           con dudas de la cartografía oficial.${esCoordinador() && !ed
@@ -4498,7 +4500,7 @@
   // ---------- Encuestas de Kobo que no se pudieron procesar (coordinadores y administrador)
   async function contarErroresKobo() {
     const b = $('#btnErroresKobo');
-    if (!b || !esCoordinador()) return;
+    if (!b || !veSeguimiento()) return;
     try {
       S.erroresKobo = await api.encuestasConError();
       b.hidden = !S.erroresKobo.length;
@@ -4572,7 +4574,7 @@
   async function contarCorrecciones() {
     const b = $('#btnCorrecciones');
     if (!b) return;
-    if (!esCoordinador()) { b.hidden = true; return; }
+    if (!veSeguimiento()) { b.hidden = true; return; }
     try {
       S.correcciones = await api.correccionesPendientes();
       const n = S.correcciones.length;
@@ -6124,7 +6126,8 @@
     }
     S.user = user; S.perfil = perfil;
     $('#usuarioNombre').textContent = perfil.nombre || user.email;
-    $('#usuarioRol').textContent = ({ tecnico: 'Técnico', coordinador: 'Coordinador', admin: 'Administrador', consulta: 'Consulta' }[perfil.rol] || perfil.rol);
+    $('#usuarioRol').textContent = ({ tecnico: 'Técnico', coordinador: 'Coordinador', admin: 'Administrador', consulta: 'Consulta' }[perfil.rol] || perfil.rol)
+      + (perfil.rol === 'consulta' && perfil.seguimiento ? ' · seguimiento' : '');
     marcarConsulta();
     $('#etiquetaDemo').hidden = !api.demo;
     S.cat = await api.catalogos();
