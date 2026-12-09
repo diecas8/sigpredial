@@ -4888,6 +4888,55 @@
     btn.disabled = false; btn.textContent = txt;
   }
 
+  // ---------- Exportación de tablas limpias (solo administrador)
+  // Mismos datos que el Excel de reportes (con los permisos de quien descarga), en tablas con nombres
+  // cortos y sin datos personales: sin propietario, responsable, observaciones ni textos de la visión.
+  const TABLAS_LIMPIAS = [
+    { hoja: 'predios', datos: (r) => r.predios, cols: ['departamento', 'municipio', 'vereda', 'cod_predio', 'finca', 'tenencia',
+      'area_declarada_ha', 'area_sig_ha', 'estado_limite', 'lotes'] },
+    { hoja: 'lotes', datos: (r) => r.lotes, cols: ['escenario', 'departamento', 'municipio', 'cod_predio', 'cod_lote', 'uso',
+      'tipo_cobertura', 'zona_pps', 'area_sig_ha', 'latitud', 'longitud'] },
+    { hoja: 'plan', datos: (r) => r.plan, cols: ['departamento', 'municipio', 'cod_predio', 'tipo', 'accion', 'lote', 'linea',
+      'cantidad', 'unidad', 'plazo', 'prioridad', 'estado'] },
+    { hoja: 'elementos', datos: (r) => r.elementos, cols: ['escenario', 'departamento', 'municipio', 'cod_predio', 'geometria',
+      'grupo', 'tipo', 'nombre', 'longitud_m'] },
+    { hoja: 'finca', datos: (r) => r.finca.map((f) => Object.assign({}, f, { parrafos_vision: ['vision_familia', 'vision_ambiental',
+      'vision_productiva', 'vision_alimentacion', 'vision_infraestructura', 'vision_cambios', 'vision_capacidades']
+      .filter((k) => f[k] && String(f[k]).trim()).length })),
+      cols: ['departamento', 'municipio', 'cod_predio', 'area_predio_ha', 'fecha_taller', 'lotes_propuestos', 'ha_propuesta',
+        'ha_preservacion', 'ha_restauracion', 'ha_recuperacion', 'ha_produccion_sostenible', 'ha_soberania_alimentaria',
+        'ha_sin_zona', 'parrafos_vision', 'acciones', 'acciones_concertadas'] }
+  ];
+  async function descargarTablas(btn) {
+    const txt = btn.textContent;
+    btn.disabled = true; btn.textContent = '⏳ Preparando…';
+    try {
+      const [X, r] = await Promise.all([cargarXLSX(), api.reportes()]);
+      const wb = X.utils.book_new();
+      const hoy = new Date();
+      const leame = [['Sigpredial · Tablas'], [], ['Generado', hoy.toLocaleString('es-CO')],
+        ['Uso', 'Uso interno. Sin datos personales (Ley 1581 de 2012).'],
+        ['Cómo abrirlo', 'En QGIS: Capa > Añadir capa > Vectorial, escoja este archivo y marque todas las hojas. Renombre cada capa con el nombre de su hoja (predios, lotes, plan, elementos, finca).'],
+        ['Dónde escribir SQL', 'Base de datos > Administrador de BBDD > Capas virtuales > Capas del proyecto > botón «Ventana SQL».'],
+        ['Unir tablas', 'Todas las tablas se unen por cod_predio. El plan se une con lotes por plan.lote = lotes.cod_lote.'], []]
+        .concat(TABLAS_LIMPIAS.map((h) => [h.hoja, h.datos(r).length + ' filas']));
+      const ws0 = X.utils.aoa_to_sheet(leame);
+      ws0['!cols'] = [{ wch: 20 }, { wch: 110 }];
+      X.utils.book_append_sheet(wb, ws0, 'leame');
+      TABLAS_LIMPIAS.forEach((h) => {
+        const aoa = [h.cols].concat(h.datos(r).map((f) => h.cols.map((k) => {
+          const v = f[k];
+          if (v == null || v === '') return null;
+          return typeof v === 'string' && v.trim() !== '' && !Number.isNaN(Number(v)) && /_ha$|_m$|^cantidad$|^prioridad$|^latitud$|^longitud$/.test(k) ? Number(v) : v;
+        })));
+        X.utils.book_append_sheet(wb, X.utils.aoa_to_sheet(aoa), h.hoja);
+      });
+      X.writeFile(wb, `Sigpredial_tablas_${hoy.toISOString().slice(0, 10)}.xlsx`);
+      aviso('Descargado.');
+    } catch (e) { aviso(e.message, true); }
+    btn.disabled = false; btn.textContent = txt;
+  }
+
   // ---------- Excel de la Visita 1 por departamento (el del predio abierto). Meta y Caquetá en archivos aparte.
   const NOMBRE_DPTO = { '18': 'Caquetá', '50': 'Meta' };
   async function descargarVisita1(btn, codDpto) {
@@ -5665,7 +5714,8 @@
           <p class="tb-sub">Actualizado: ${esc(hora)} · Áreas en Origen Nacional (EPSG:9377)</p></div>
         <div class="tb-acciones">${filtro}
           <button class="btn btn-borde btn-peq" data-tb="actualizar">↻ Actualizar</button>
-          <button class="btn btn-borde btn-peq" data-tb="imprimir">🖨 Imprimir o PDF</button></div>
+          <button class="btn btn-borde btn-peq" data-tb="imprimir">🖨 Imprimir o PDF</button>
+          ${esAdmin() && !api.demo ? '<button class="btn btn-borde btn-peq" data-tb="tablas" title="Tablas limpias, sin datos personales">⬇ Tablas</button>' : ''}</div>
       </div>
       <div class="kpis">
         ${kpi('Productores', num(t.productores, 0))}
@@ -5913,6 +5963,7 @@
       const a = b.dataset.tb;
       if (a === 'actualizar') cargarTablero();
       else if (a === 'imprimir') window.print();
+      else if (a === 'tablas' && esAdmin()) descargarTablas(b);
       else if (a === 'editar-metas') { T.editandoMetas = true; renderTablero(); }
       else if (a === 'cancelar-metas') { T.editandoMetas = false; renderTablero(); }
       else if (a === 'ver-pendiente') {
