@@ -279,6 +279,18 @@
       async alertasDatos(codDpto) { return ok(await sb.rpc('alertas_datos', { p_dpto: codDpto || null })); },
       // Determinantes y zonificación ambiental de todos los predios que el usuario ve (sql/71)
       async determinantesResumen(codDpto) { return ok(await sb.rpc('determinantes_resumen', { p_dpto: codDpto || null })); },
+      // Respaldo (solo administrador): una tabla completa, de a 1000 filas
+      async respaldoTabla(tabla, orden) {
+        const filas = [];
+        for (let desde = 0; ; desde += 1000) {
+          let q = sb.from(tabla).select('*');
+          if (orden) q = q.order(orden, { ascending: true });
+          const lote = ok(await q.range(desde, desde + 999));
+          filas.push(...lote);
+          if (lote.length < 1000) break;
+        }
+        return filas;
+      },
       async guardarMeta(codDpto, predios, hectareas) {
         return ok(await sb.from('meta_departamento').upsert({ cod_dpto: codDpto, predios, hectareas,
           actualizado_en: new Date().toISOString() }));
@@ -1407,6 +1419,7 @@
       async tablero(codDpto) { return espera(tableroDemo(codDpto)); },
       async alertasDatos() { return espera({ generado: new Date().toISOString(), reglas: [], alertas: [] }); },
       async determinantesResumen() { return espera([]); },
+      async respaldoTabla() { return espera([]); },
       async guardarMeta(codDpto, predios, hectareas) {
         D.metas = D.metas || {}; D.metas[codDpto] = { predios, hectareas }; return espera();
       },

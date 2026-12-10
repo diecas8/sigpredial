@@ -4953,6 +4953,52 @@
     btn.disabled = false; btn.textContent = txt;
   }
 
+  // ---------- Respaldo completo de lo recolectado (solo administrador) ----------
+  // Todas las tablas de trabajo y catálogos, tal como están en la base. No incluye las capas grandes de
+  // referencia (determinantes y AHT), que se cargan desde sus archivos oficiales, ni las imágenes de las planchas.
+  const TABLAS_RESPALDO = [
+    ['productor', 'id'], ['predio', 'id'], ['lote', 'id'], ['elemento_linea', 'id'], ['elemento_punto', 'id'],
+    ['elemento_area', 'id'], ['plan_accion', 'id'], ['caracterizacion', 'id'], ['correccion_predio', 'id'],
+    ['ficha_predial'], ['plancha'], ['papelera', 'id'], ['usuario_app'], ['usuario_municipio'], ['usuario_invitado'],
+    ['contador_predio'], ['meta_departamento'], ['departamento'], ['municipio', 'cod_mpio'], ['vereda', 'id'],
+    ['cultivo', 'id'], ['tenencia', 'id'], ['tipo_elemento', 'id'], ['zona_pps', 'id'], ['catalogo_accion', 'id'],
+    ['catalogo_apoyo'], ['regla_manejo']];
+  async function descargarRespaldo(btn) {
+    if (!confirm('El respaldo trae TODOS los datos, incluidos los personales (nombres, documentos, teléfonos). ' +
+      'Guárdelo en un lugar seguro y no lo comparta (Ley 1581 de 2012). ¿Continuar?')) return;
+    const txt = btn.textContent;
+    btn.disabled = true;
+    const hoy = new Date();
+    const res = { sistema: 'Sigpredial', esquema: C.ESQUEMA || 'productores', generado: hoy.toISOString(),
+      nota: 'Copia de las tablas de trabajo y catálogos. Sin capas de determinantes ni AHT, sin imágenes de planchas.', tablas: {} };
+    const fallas = [];
+    try {
+      for (let i = 0; i < TABLAS_RESPALDO.length; i++) {
+        const [t, orden] = TABLAS_RESPALDO[i];
+        btn.textContent = `⏳ ${i + 1}/${TABLAS_RESPALDO.length} · ${t}`;
+        try { const filas = await api.respaldoTabla(t, orden); res.tablas[t] = { filas: filas.length, datos: filas }; }
+        catch (e) { fallas.push(`${t}: ${e.message}`); }
+      }
+      res.resumen = Object.fromEntries(Object.entries(res.tablas).map(([k, v]) => [k, v.filas]));
+      if (fallas.length) res.fallas = fallas;
+      const json = JSON.stringify(res);
+      const nombre = `Sigpredial_respaldo_${hoy.toISOString().slice(0, 10)}.json`;
+      let blob = new Blob([json], { type: 'application/json' }), archivo = nombre;
+      if (window.CompressionStream) {
+        blob = await new Response(new Blob([json]).stream().pipeThrough(new CompressionStream('gzip'))).blob();
+        archivo = nombre + '.gz';
+      }
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob); a.download = archivo;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+      const total = Object.values(res.resumen).reduce((x, y) => x + y, 0);
+      aviso(fallas.length ? `Respaldo descargado, pero ${fallas.length} tabla(s) fallaron: ${fallas.join('; ')}`
+        : `Respaldo descargado: ${Object.keys(res.tablas).length} tablas, ${total.toLocaleString('es-CO')} registros.`, !!fallas.length);
+    } catch (e) { aviso(e.message, true); }
+    finally { btn.disabled = false; btn.textContent = txt; }
+  }
+
   // ---------- Determinantes y zonificación de todos los predios (sql/71), para el diagnóstico
   async function descargarDeterminantes(btn) {
     const txt = btn.textContent;
@@ -5789,7 +5835,8 @@
           <button class="btn btn-borde btn-peq" data-tb="actualizar">↻ Actualizar</button>
           <button class="btn btn-borde btn-peq" data-tb="imprimir">🖨 Imprimir o PDF</button>
           <button class="btn btn-borde btn-peq" data-tb="determinantes" title="Hectáreas y % de cada determinante y de la zonificación ambiental en cada predio">📥 Determinantes y zonificación</button>
-          ${esAdmin() && !api.demo ? '<button class="btn btn-borde btn-peq" data-tb="tablas" title="Tablas limpias, sin datos personales">⬇ Tablas</button>' : ''}</div>
+          ${esAdmin() && !api.demo ? '<button class="btn btn-borde btn-peq" data-tb="tablas" title="Tablas limpias, sin datos personales">⬇ Tablas</button>' : ''}
+          ${esAdmin() ? '<button class="btn btn-borde btn-peq" data-tb="respaldo" title="Copia completa de lo recolectado (con datos personales): guárdela en un lugar seguro">💾 Respaldo</button>' : ''}</div>
       </div>
       <div class="kpis">
         ${kpi('Productores', num(t.productores, 0))}
@@ -6038,6 +6085,7 @@
       if (a === 'actualizar') cargarTablero();
       else if (a === 'imprimir') window.print();
       else if (a === 'tablas' && esAdmin()) descargarTablas(b);
+      else if (a === 'respaldo' && esAdmin()) descargarRespaldo(b);
       else if (a === 'determinantes') descargarDeterminantes(b);
       else if (a === 'editar-metas') { T.editandoMetas = true; renderTablero(); }
       else if (a === 'cancelar-metas') { T.editandoMetas = false; renderTablero(); }
