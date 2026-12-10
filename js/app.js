@@ -1263,6 +1263,8 @@
       if (b) { b.hidden = !n; b.textContent = `📍 Pendientes de delimitar (${n})`; }
       const nd = lista.filter((p) => p.geojson).length, bd = $('#btnDelimitados');
       if (bd) { bd.hidden = !nd; bd.textContent = `🏡 Predios delimitados (${nd})`; }
+      const bt = $('#btnPorTecnico');
+      if (bt) bt.hidden = !(veSeguimiento() && lista.some((p) => !p.es_prueba));
       if (ajustar && capaGeneral.getLayers().length) map.fitBounds(capaGeneral.getBounds(), { padding: [20, 20] });
     } catch (e) { aviso(e.message, true); }
   }
@@ -2397,6 +2399,9 @@
       S.lote = null; S.elemento = null; S.accion = null;
       await cargarPPS(id);
       S.tab = 'predio';
+      if (S.tabRevision && ['lotes', 'elementos', 'carac', 'finca', 'plan'].includes(S.tabRevision) &&
+          (S.pps || !['finca', 'plan'].includes(S.tabRevision))) S.tab = S.tabRevision;
+      S.tabRevision = null;
       render();
       dibujarSeleccion(true);
       planchaAlAbrir();
@@ -4494,7 +4499,58 @@
     const b = L.geoJSON(capas.map((p) => p.geojson)).getBounds();
     if (b.isValid()) map.fitBounds(b, { padding: [20, 20], maxZoom: 16 });
   }
-  // Barra de revisión arriba del árbol cuando el predio se abrió desde la lista de delimitados
+  // ---------- Predios por técnico (administrador y seguimiento): todos los predios del técnico,
+  // con o sin límite; al abrir uno queda la barra «Anterior / Siguiente» y se conserva la pestaña.
+  async function listarPorTecnico() {
+    const el = $('#resultados');
+    if (!S.tecMpios) {
+      el.innerHTML = '<p class="sin-datos">Cargando técnicos…</p>';
+      try { S.tecMpios = await api.tecnicosMunicipios(); } catch (e) { S.tecMpios = []; aviso(e.message, true); }
+    }
+    const tecDe = {};
+    (S.tecMpios || []).forEach((t) => { tecDe[t.cod_mpio] = tecDe[t.cod_mpio] ? tecDe[t.cod_mpio] + ', ' + t.nombre : t.nombre; });
+    const todos = (S.mapaPredios || []).filter((p) => !p.es_prueba)
+      .map((p) => Object.assign({}, p, { tecnico: tecDe[p.cod_mpio] || 'Sin técnico asignado' }));
+    if (!todos.length) { el.innerHTML = '<p class="sin-datos">No hay predios.</p>'; return; }
+    const tecs = {};
+    todos.forEach((p) => { tecs[p.tecnico] = (tecs[p.tecnico] || 0) + 1; });
+    if (S.tecSel && !tecs[S.tecSel]) S.tecSel = '';
+    if (!S.tecSel) S.tecSel = Object.keys(tecs).sort((a, b) => a.localeCompare(b, 'es'))[0];
+    const est = S.estTec || '';
+    const delTec = todos.filter((p) => p.tecnico === S.tecSel);
+    const lista = delTec.filter((p) => !est || (est === 'delim' ? p.geojson : !p.geojson))
+      .sort((a, b) => String(a.cod_predio).localeCompare(String(b.cod_predio)));
+    const nDel = delTec.filter((p) => p.geojson).length;
+    S.revision = { titulo: '👷 ' + S.tecSel, origen: 'tecnico',
+      ids: lista.map((p) => ({ productor_id: p.productor_id, id: p.id, cod: p.cod_predio, nombre: p.nombre })) };
+    let html = `<div class="titulo">Predios por técnico</div>
+      <label class="filtro-mpio">Técnico <select id="selTecnico">
+        ${Object.keys(tecs).sort((a, b) => a.localeCompare(b, 'es')).map((t) =>
+          `<option value="${esc(t)}"${t === S.tecSel ? ' selected' : ''}>${esc(t)} (${tecs[t]})</option>`).join('')}
+      </select></label>
+      <label class="filtro-mpio">Ver <select id="selEstTec">
+        <option value=""${!est ? ' selected' : ''}>Todos (${delTec.length})</option>
+        <option value="delim"${est === 'delim' ? ' selected' : ''}>Delimitados (${nDel})</option>
+        <option value="pend"${est === 'pend' ? ' selected' : ''}>Pendientes de delimitar (${delTec.length - nDel})</option>
+      </select></label>
+      <p class="ayuda-lista">Abra un predio y use «Siguiente ▶» para pasar al otro sin volver a la lista. Se queda en la misma pestaña (Lotes, Plan…).</p>`;
+    lista.forEach((p) => {
+      html += `<button class="item" data-revision data-productor="${esc(p.productor_id)}" data-predio-abrir="${esc(p.id)}">
+        <b>${p.geojson ? '🏡' : '📍'} ${esc(p.cod_predio)} · ${esc(p.nombre)}</b>
+        <small>${esc(p.productor)}${p.vereda ? ' · ' + esc(p.vereda) : ''} · ${esc(p.municipio || '')}</small></button>`;
+    });
+    if (!lista.length) html += '<p class="sin-datos">No hay predios con ese filtro.</p>';
+    el.innerHTML = html;
+    if (map) {
+      const capas = lista.filter((p) => p.geojson).map((p) => p.geojson);
+      const pts = lista.filter((p) => !p.geojson && p.latitud).map((p) => [p.latitud, p.longitud]);
+      let b = capas.length ? L.geoJSON(capas).getBounds() : null;
+      pts.forEach((x) => { b = b ? b.extend(x) : L.latLngBounds([x, x]); });
+      if (b && b.isValid()) map.fitBounds(b, { padding: [20, 20], maxZoom: 16 });
+    }
+  }
+
+  // Barra de revisión arriba del árbol cuando el predio se abrió desde la lista de delimitados o por técnico
   function pintarRevision(predioId) {
     const el = $('#resultados');
     const R = S.revision;
@@ -4505,9 +4561,12 @@
       return x ? `<button class="btn btn-borde btn-peq" data-revision data-productor="${esc(x.productor_id)}" data-predio-abrir="${esc(x.id)}">${txt}</button>`
         : `<button class="btn btn-borde btn-peq" disabled>${txt}</button>`;
     };
+    const salto = R.ids[0] && R.ids[0].cod ? `<select id="selSaltoRev" class="rev-salto" title="Ir directo a un predio">
+        ${R.ids.map((x, j) => `<option value="${j}"${j === i ? ' selected' : ''}>${j + 1}. ${esc(x.cod)} · ${esc(x.nombre)}</option>`).join('')}</select>` : '';
     el.innerHTML = `<div class="revision-barra">
-      <div class="rev-tit">🏡 Revisando delimitados${R.mpio ? ' · ' + esc(R.mpio) : ''}</div>
+      <div class="rev-tit">${R.titulo ? esc(R.titulo) : '🏡 Revisando delimitados' + (R.mpio ? ' · ' + esc(R.mpio) : '')}</div>
       <div class="rev-nav">${boton(i - 1, '◀ Anterior')}<span>${i + 1} de ${R.ids.length}</span>${boton(i + 1, 'Siguiente ▶')}</div>
+      ${salto}
       <button class="btn btn-borde btn-peq btn-bloque" data-rev-lista>☰ Volver a la lista</button></div>`;
   }
 
@@ -6323,6 +6382,17 @@
     $('#formBuscar').addEventListener('submit', (e) => { e.preventDefault(); buscar($('#txtBuscar').value); });
     $('#btnPendientes').addEventListener('click', listarPendientes);
     document.addEventListener('change', (e) => { if (e.target.id === 'selMpioDelim') elegirMpioDelim(e.target.value); });
+    document.addEventListener('change', (e) => {
+      if (e.target.id === 'selTecnico') { S.tecSel = e.target.value; listarPorTecnico(); }
+      if (e.target.id === 'selEstTec') { S.estTec = e.target.value; listarPorTecnico(); }
+      if (e.target.id === 'selSaltoRev' && S.revision) {
+        const x = S.revision.ids[+e.target.value];
+        if (!x) return;
+        if (S.predio) S.tabRevision = S.tab;
+        navegar(() => abrirProductor(x.productor_id, x.id));
+      }
+    });
+    $('#btnPorTecnico') && $('#btnPorTecnico').addEventListener('click', listarPorTecnico);
     $('#btnDelimitados').addEventListener('click', listarDelimitados);
     $('#btnRecientes').addEventListener('click', listarRecientes);
     $('#btnPorCorregir').addEventListener('click', () => listarPorCorregir());
@@ -6395,11 +6465,13 @@
         }
         return;
       }
-      if (e.target.closest('[data-rev-lista]')) return listarDelimitados();
+      if (e.target.closest('[data-rev-lista]')) return S.revision && S.revision.origen === 'tecnico' ? listarPorTecnico() : listarDelimitados();
       const t = e.target.closest('[data-accion],[data-productor],[data-predio],[data-lote],[data-elemento],[data-plan],[data-ir],[data-tab]');
       if (!t || t.disabled) return;
       // Un predio abierto desde otra lista termina la revisión de delimitados
       if (t.dataset.predioAbrir && !('revision' in t.dataset)) S.revision = null;
+      // Al pasar de un predio a otro en la revisión se conserva la pestaña en la que estaba
+      if (t.dataset.predioAbrir && 'revision' in t.dataset && S.predio) S.tabRevision = S.tab;
       if (t.dataset.accion) return accion(t);
       if (t.dataset.productor) {
         // Modo campo: al elegir un predio de la lista se cierra el menú (aunque sea el mismo que ya estaba abierto)

@@ -896,6 +896,7 @@ textarea::placeholder { color: #9aa596; font-style: italic; opacity: 1; }
 .revision-barra .rev-nav span { font-size: .85rem; color: var(--suave); white-space: nowrap; }
 .revision-barra .rev-nav .btn { white-space: nowrap; padding: 4px 8px; flex: 0 0 auto; }
 .revision-barra { align-content: start; }
+.revision-barra .rev-salto { width: 100%; padding: 5px 6px; border: 1px solid var(--linea); border-radius: 8px; font: inherit; font-size: .82rem; background: var(--papel); color: var(--texto); }
 
 /* ---------- Alertas de calidad de datos (sql/67) ---------- */
 .al-filtros { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 10px; }
