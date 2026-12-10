@@ -2680,7 +2680,7 @@
 
   function avisoPrueba() {
     return enPrueba() ? `<p class="aviso aviso-prueba">🧪 <b>Predio de prueba.</b> Ensaye aquí sin miedo: lo que haga no cuenta en
-      el tablero, las alertas ni los reportes, y los técnicos no lo ven. La vereda es de relleno.</p>` : '';
+      el tablero, las alertas ni los reportes, y los técnicos no lo ven. Los predios reales de alrededor sirven de guía, pero no los toque.</p>` : '';
   }
   function renderContenido() {
     const el = $('#contenido');
