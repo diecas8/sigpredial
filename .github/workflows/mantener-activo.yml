@@ -1,0 +1,28 @@
+# Mantiene activo el proyecto de Supabase (plan gratis: se pausa tras 1 semana sin actividad).
+# Dos veces por semana hace una consulta pequeña a la base con la clave pública del portal.
+# No lee datos de nadie: las reglas de acceso le devuelven una lista vacía, pero la consulta cuenta como actividad.
+# Si falla, GitHub le avisa por correo al dueño del repositorio. También se puede correr a mano en Actions.
+name: Mantener activo Supabase
+
+on:
+  schedule:
+    - cron: "23 14 * * 1,4"   # lunes y jueves, 9:23 a. m. hora de Colombia
+  workflow_dispatch:
+
+jobs:
+  consulta:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Consulta pequeña a la base
+        run: |
+          URL=$(grep -oP 'SUPABASE_URL:\s*"\K[^"]+' js/config.js)
+          KEY=$(grep -oP 'SUPABASE_ANON_KEY:\s*"\K[^"]+' js/config.js)
+          ESQUEMA=$(grep -oP 'ESQUEMA:\s*"\K[^"]+' js/config.js)
+          if [ -z "$URL" ] || [ -z "$KEY" ]; then echo "No encontré la URL o la clave en js/config.js"; exit 1; fi
+          code=$(curl -s -o respuesta.txt -w '%{http_code}' \
+            -H "apikey: $KEY" -H "Authorization: Bearer $KEY" -H "Accept-Profile: ${ESQUEMA:-public}" \
+            "$URL/rest/v1/departamento?select=cod_dpto&limit=1")
+          echo "Respuesta de Supabase: HTTP $code"
+          if [ "$code" != "200" ]; then cat respuesta.txt; echo "La consulta falló: revise si el proyecto está pausado en supabase.com/dashboard"; exit 1; fi
+          echo "Proyecto activo."
