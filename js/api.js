@@ -270,7 +270,7 @@
       },
       async prediosMapa() {
         return ok(await sb.from('v_predio')
-          .select('id,cod_predio,nombre,productor,productor_id,geojson,latitud,longitud,municipio,vereda,calidad,pendientes').limit(5000));
+          .select('id,cod_predio,nombre,productor,productor_id,geojson,latitud,longitud,cod_mpio,municipio,vereda,calidad,pendientes,es_prueba').limit(5000));
       },
 
       // Tablero de avance (indicadores filtrados por los departamentos del usuario)
@@ -498,6 +498,13 @@
         return ok(r);
       },
       // Técnico responsable del predio: el asignado a su municipio (sql/49). null si no hay.
+      // Técnico de cada municipio (para recorrer predios por técnico; solo admin y seguimiento ven la lista)
+      async tecnicosMunicipios() {
+        const [um, us] = await Promise.all([sb.from('usuario_municipio').select('cod_mpio,user_id'),
+          sb.from('usuario_app').select('user_id,nombre,rol,activo')]);
+        const u = new Map(ok(us).filter((x) => x.rol === 'tecnico' && x.activo).map((x) => [x.user_id, x.nombre]));
+        return ok(um).filter((x) => u.has(x.user_id)).map((x) => ({ cod_mpio: x.cod_mpio, nombre: u.get(x.user_id) }));
+      },
       async tecnicoDe(predioId) {
         const r = await sb.rpc('tecnico_del_predio', { p_predio: predioId });
         if (r.error && /does not exist|schema cache|could not find/i.test(r.error.message)) return null;
@@ -1412,6 +1419,7 @@
       async determinantesDe() { return espera([]); },
       async suelosDe(id) { return espera((D.suelos || {})[id] || []); },
       async tecnicoDe() { return espera(null); },
+      async tecnicosMunicipios() { return espera([...new Set(D.predios.map((p) => p.cod_mpio))].map((m) => ({ cod_mpio: m, nombre: 'Técnico de ejemplo' }))); },
       async posibilidadesManejo(id) { return espera((D.posibilidades || {})[id] || []); },
       async zonificacionLotes() { return espera([]); },
       async zarpLotes() { return espera([]); },
