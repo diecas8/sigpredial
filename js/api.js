@@ -501,6 +501,12 @@
       },
       // Técnico responsable del predio: el asignado a su municipio (sql/49). null si no hay.
       // Técnico de cada municipio (para recorrer predios por técnico; solo admin y seguimiento ven la lista)
+      // Coordenada original del Humboldt (antes de delimitar). Solo admin (sql/78)
+      async puntoHumboldt(predioId) {
+        const r = await sb.rpc('punto_humboldt', { p_predio: predioId });
+        if (r.error) return null;
+        return (r.data || [])[0] || null;
+      },
       async tecnicosMunicipios() {
         const [um, us] = await Promise.all([sb.from('usuario_municipio').select('cod_mpio,user_id'),
           sb.from('usuario_app').select('user_id,nombre,rol,activo')]);
@@ -1421,6 +1427,12 @@
       async determinantesDe() { return espera([]); },
       async suelosDe(id) { return espera((D.suelos || {})[id] || []); },
       async tecnicoDe() { return espera(null); },
+      async puntoHumboldt(predioId) {
+        const p = D.predios.find((x) => x.id === predioId);
+        let c = p && (p.punto || (p.geom && p.geom.coordinates));
+        while (c && Array.isArray(c[0])) c = c[0];
+        return espera(c ? { lat: c[1] - 0.0008, lon: c[0] + 0.0006, fuente: 'demostración' } : null);
+      },
       async tecnicosMunicipios() { return espera([...new Set(D.predios.map((p) => p.cod_mpio))].map((m) => ({ cod_mpio: m, nombre: 'Técnico de ejemplo' }))); },
       async posibilidadesManejo(id) { return espera((D.posibilidades || {})[id] || []); },
       async zonificacionLotes() { return espera([]); },
