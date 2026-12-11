@@ -4750,8 +4750,10 @@
       if (h && h.lat != null) {
         const hu = L.latLng(h.lat, h.lon);
         pts.push(hu);
+        const m = (d) => (d >= 1000 ? (d / 1000).toFixed(1).replace('.', ',') + ' km' : Math.round(d) + ' m');
+        L.polyline([hu, nuevo], { color: '#8e24aa', weight: 2, dashArray: '4 6' }).addTo(capaCorr);
         L.circleMarker(hu, { radius: 8, color: '#ffffff', weight: 2, fillColor: '#8e24aa', fillOpacity: 1 })
-          .bindTooltip('Humboldt (original)', { permanent: true, direction: 'right' }).addTo(capaCorr);
+          .bindTooltip(`Humboldt (original) · a ${m(hu.distanceTo(nuevo))} del punto nuevo`, { permanent: true, direction: 'right' }).addTo(capaCorr);
       }
     }
     map.fitBounds(L.latLngBounds(pts).pad(0.6), { maxZoom: 17 });
