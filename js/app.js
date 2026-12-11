@@ -2462,11 +2462,11 @@
     dibujarSeleccion(true);
   }
 
-  // Coordenada original del Humboldt (antes de delimitar). Solo el administrador (sql/78-80).
+  // Coordenada original del Humboldt (antes de delimitar). Administrador y permiso ve_humboldt (sql/78-81).
   // Se carga aparte para no demorar la apertura del predio.
   function cargarHumboldt(id) {
     S.hum = null;
-    if (!esAdmin()) return;
+    if (!veHumboldt()) return;
     api.puntoHumboldt(id).then((h) => {
       if (!S.predio || S.predio.id !== id) return;
       S.hum = h ? Object.assign({ predio: id }, h) : null;
@@ -2474,7 +2474,7 @@
       if (!S.modoGeom) dibujarSeleccion(false);
     }).catch(() => {});
   }
-  const humVigente = () => esAdmin() && S.hum && S.predio && S.hum.predio === S.predio.id && S.hum.lat != null;
+  const humVigente = () => veHumboldt() && S.hum && S.predio && S.hum.predio === S.predio.id && S.hum.lat != null;
   const textoHumLimite = (h) => (h.dist_limite_m == null ? 'el predio aún no tiene límite'
     : h.dist_limite_m < 0.5 ? 'cae dentro del límite' : `queda a ${num(h.dist_limite_m, 0)} m del límite`);
   function htmlHumboldt() {
@@ -2483,7 +2483,7 @@
     const c = window.SIP_GEO ? window.SIP_GEO.a9377(h.lon, h.lat) : null;
     const fuera = h.dist_limite_m != null && h.dist_limite_m >= 0.5;
     return `<div class="dif-area" style="border-left-color:#8e24aa;background:${fuera ? '#fbeefd' : '#f6f0f8'}">
-      <b>🟣 Coordenada del Humboldt</b> <small>(solo la ve el administrador)</small><br>
+      <b>🟣 Coordenada del Humboldt</b> <small>(solo la ven administración y coordinación)</small><br>
       ${num(h.lat, 6)}, ${num(h.lon, 6)}${c ? ` · Este ${num(c[0], 1)} · Norte ${num(c[1], 1)} (Origen Nacional)` : ''}<br>
       ${fuera ? '<b>' + esc(textoHumLimite(h)) + '</b>' : esc(textoHumLimite(h))}
       <small> · fuente: ${esc(h.fuente || '')}</small>
@@ -2553,6 +2553,8 @@
     return reg.creado_por === (S.user && S.user.id);
   }
   const esAdmin = () => api.demo || (S.perfil && S.perfil.rol === 'admin');
+  // Coordenada original del Humboldt: administrador o usuario con el permiso ve_humboldt (sql/81)
+  const veHumboldt = () => esAdmin() || !!(S.perfil && S.perfil.activo !== false && S.perfil.ve_humboldt);
   const esCoordinador = () => api.demo || (S.perfil && ['coordinador', 'admin'].includes(S.perfil.rol));
   // Ve lo mismo que un coordinador (solo lectura si es «consulta» con seguimiento)
   const veSeguimiento = () => esCoordinador() || !!(S.perfil && S.perfil.rol === 'consulta' && S.perfil.seguimiento);
@@ -2992,7 +2994,7 @@
           ? ' el ' + esc(new Date(p.delimitado_en).toLocaleDateString('es-CO', { day: 'numeric', month: 'short', year: 'numeric' })) : ''}</p>` : ''}
         ${puede ? guia('limite', !p.geojson) : ''}
         ${bloqueDifArea(p, puede)}
-        ${esAdmin() ? `<div id="bloqueHum">${htmlHumboldt()}</div>` : ''}
+        ${veHumboldt() ? `<div id="bloqueHum">${htmlHumboldt()}</div>` : ''}
         <p class="sin-datos">${p.geojson
           ? 'El código, el área SIG y la ubicación se calculan automáticamente a partir del límite.'
           : (p.latitud != null
@@ -4787,8 +4789,8 @@
         .bindTooltip('Punto actual', { permanent: true, direction: 'bottom' }).addTo(capaCorr);
       L.polyline([actual, nuevo], { color: '#e9a23b', weight: 2, dashArray: '6 6' }).addTo(capaCorr);
     }
-    // Solo el administrador: la coordenada original del Humboldt (sql/78)
-    if (esAdmin()) {
+    // Coordenada original del Humboldt: administrador y quienes tienen el permiso (sql/81)
+    if (veHumboldt()) {
       const h = await api.puntoHumboldt(c.predio_id).catch(() => null);
       if (h && h.lat != null) {
         const hu = L.latLng(h.lat, h.lon);
