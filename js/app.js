@@ -217,6 +217,7 @@
       { k: 'tipo_doc', l: 'Tipo de documento', t: 'select', op: () => [['CC', 'CC · Cédula de ciudadanía'],
         ['TI', 'TI · Tarjeta de identidad'], ['CE', 'CE · Cédula de extranjería'], ['PPT', 'PPT · Permiso por Protección Temporal'],
         ['PAS', 'PAS · Pasaporte'], ['NIT', 'NIT · Persona jurídica'], ['Otro', 'Otro']] },
+      { k: 'tipo_doc_otro', l: '¿Cuál tipo de documento?', otro: 'tipo_doc', ancho: 2 },
       { k: 'num_doc', l: 'Número de documento', req: true },
       { k: 'nombres', l: 'Nombres', req: true },
       { k: 'apellidos', l: 'Apellidos' },
@@ -237,6 +238,7 @@
       { k: 'vereda_id', l: 'Vereda', t: 'select', op: 'veredas' },
       { k: 'tenencia_id', l: 'Tenencia', t: 'select', n: true,
         op: () => S.cat.tenencias.map((x) => [x.id, x.nombre]) },
+      { k: 'tenencia_otra', l: '¿Cuál tenencia?', otro: 'tenencia_id', ph: 'Escriba la forma de tenencia', ancho: 2 },
       { k: 'area_declarada_ha', l: 'Área declarada (ha)', t: 'number', step: '0.0001', sec: true },
       { k: 'area_sig_ha', l: 'Área SIG (ha)', ro: true, fmt: (v) => num(v, 4) },
       { k: 'altitud_msnm', l: 'Altitud (msnm)', t: 'number', step: '1' },
@@ -250,6 +252,7 @@
       { k: 'cod_lote', l: 'Código del lote', ro: true },
       { k: 'cultivo_id', l: 'Cultivo / cobertura', t: 'select', req: true, n: true,
         op: () => S.cat.cultivos.map((x) => [x.id, x.nombre, x.tipo || 'Otro']) },
+      { k: 'cual_otro', l: '¿Cuál uso o cobertura?', otro: 'cultivo_id', ph: 'No está en la lista: escriba cuál es (ej.: palma de aceite)', ancho: 2 },
       { k: 'area_sig_ha', l: 'Área (ha)', ro: true, fmt: (v) => num(v, 4) },
       // Distancias de siembra: solo para cultivos (ver aplicaSiembra)
       { k: 'dist_surcos_m', l: 'Distancia entre surcos (m)', t: 'number', step: '0.01', siembra: true },
@@ -267,6 +270,7 @@
         op: () => ((S.pps && S.pps.zonas) || []).map((z) => [z.id, z.nombre + (z.explicacion ? ' — ' + z.explicacion.toLowerCase() : '')]) },
       { k: 'cultivo_id', l: 'Uso o cobertura propuesta', t: 'select', n: true,
         op: () => S.cat.cultivos.map((x) => [x.id, x.nombre, x.tipo || 'Otro']) },
+      { k: 'cual_otro', l: '¿Cuál uso o cobertura?', otro: 'cultivo_id', ph: 'No está en la lista: escriba cuál es (ej.: palma de aceite)', ancho: 2 },
       { k: 'cobertura_clc', l: 'Cobertura Corine (CLC)' },
       { k: 'area_sig_ha', l: 'Área SIG (ha)', ro: true, fmt: (v) => num(v, 4) },
       { k: 'observaciones', l: 'Qué se quiere lograr aquí', t: 'textarea', ancho: 2 }
@@ -287,6 +291,7 @@
     contexto: [
       { k: 'sistema_principal_id', l: 'Sistema productivo principal', t: 'select', n: true,
         op: () => S.cat.cultivos.map((x) => [x.id, x.nombre, x.tipo || 'Otro']) },
+      { k: 'sistema_otro', l: '¿Cuál sistema productivo?', otro: 'sistema_principal_id', ph: 'No está en la lista: escriba cuál es', ancho: 2 },
       { k: 'microcuenca', l: 'Microcuenca a la que pertenece' },
       { k: 'relacion_area_protegida', l: 'Relación con un área protegida', t: 'select',
         op: () => ['Dentro del área protegida', 'En zona de amortiguación', 'Cerca', 'Ninguna'].map((x) => [x, x]) },
@@ -324,6 +329,7 @@
       { k: 'tipo_id', l: 'Tipo', t: 'select', req: true, n: true,
         orden: ['Paisaje (HMP)', 'Hídrico', 'Vial', 'Infraestructura', 'Riesgo', 'Conflicto de uso', 'Otro'],
         op: () => tiposDe(S.elemento && S.elemento.geometria) },
+      { k: 'cual_otro', l: '¿Qué elemento es?', otro: 'tipo_id', ph: 'No está en la lista: escriba cuál es (ej.: trapiche)', ancho: 2 },
       { k: 'nombre', l: 'Nombre' },
       { k: 'estado', l: 'Estado', t: 'select', op: ['Bueno', 'Regular', 'Malo'] },
       { k: 'permanencia', l: 'Permanencia', t: 'select', op: ['Permanente', 'Intermitente'] },
@@ -2760,6 +2766,15 @@
     return `${num(l.dist_surcos_m, 2)} × ${num(l.dist_plantas_m, 2)} m${l.trazado === 'Tresbolillo' ? ' (T)' : ''}${d ? ` · ${num(d, 0)} pl/ha` : ''}`;
   }
 
+  // «Otro» en una lista: se pide escribir cuál es (sql/77)
+  const textoEsOtro = (t) => /^otro\b/i.test(String(t || '').trim());
+  function esOtroEn(tipo, k, obj) {
+    const padre = CAMPOS[tipo].find((x) => x.k === k);
+    if (!padre || obj[k] == null || obj[k] === '') return false;
+    const op = opciones(padre, obj).find((o) => String(o[0]) === String(obj[k]));
+    return textoEsOtro(op && op[1]);
+  }
+
   function htmlForm(tipo, obj, editable) {
     return '<div class="form" data-form="' + tipo + '">' + CAMPOS[tipo].map((c) => {
       if (c.solo && obj.geometria !== c.solo) return '';
@@ -2783,12 +2798,12 @@
           `<label class="check"><input type="checkbox" value="${esc(val)}"${marcadas.includes(val) ? ' checked' : ''}${dis}> ${esc(txt)}</label>`).join('')
           || '<span class="sin-datos">—</span>'}</div>`;
       } else {
-        ctl = `<input id="${id}" data-k="${c.k}" type="${c.t || 'text'}"${c.step ? ` step="${c.step}"` : ''}${c.t === 'number' ? ' min="0"' : ''}${c.max != null ? ` max="${c.max}"` : ''} value="${esc(v)}"${dis}>`;
+        ctl = `<input id="${id}" data-k="${c.k}" type="${c.t || 'text'}"${c.step ? ` step="${c.step}"` : ''}${c.t === 'number' ? ' min="0"' : ''}${c.max != null ? ` max="${c.max}"` : ''}${c.ph && !dis ? ` placeholder="${esc(c.ph)}"` : ''} value="${esc(v)}"${dis}>`;
       }
       let ay = editable && !c.ro && !dis && (AYUDA[tipo] || {})[c.k];
       if (typeof ay === 'function') ay = ay();
-      const oculto = c.siembra && !aplicaSiembra(obj.cultivo_id);
-      return `<div class="campo${c.ancho === 2 ? ' ancho2' : ''}${c.ro ? ' calculado' : ''}${((c.ro && !c.vis) || c.sec) ? ' sec' : ''}${c.siembra ? ' campo-siembra' : ''}"${oculto ? ' hidden' : ''}>
+      const oculto = (c.siembra && !aplicaSiembra(obj.cultivo_id)) || (c.otro && !esOtroEn(tipo, c.otro, obj));
+      return `<div class="campo${c.ancho === 2 ? ' ancho2' : ''}${c.ro ? ' calculado' : ''}${((c.ro && !c.vis) || c.sec) ? ' sec' : ''}${c.siembra ? ' campo-siembra' : ''}"${c.otro ? ` data-otro="f_${tipo}_${c.otro}"` : ''}${oculto ? ' hidden' : ''}>
         <label for="${id}">${esc(c.l)}${req}</label>${ctl}${ay ? `<small class="ayuda">${esc(ay)}</small>` : ''}</div>`;
     }).join('') + '</div>' +
       (CAMPOS[tipo].some((c) => ((c.ro && !c.vis) || c.sec) && !(c.solo && obj.geometria !== c.solo) && !(c.siembra && !aplicaSiembra(obj.cultivo_id)))
@@ -2801,6 +2816,12 @@
       const el = $(`#f_${tipo}_${c.k}`);
       if (!el) return;
       if (c.t === 'checks') { datos[c.k] = $$('input:checked', el).map((x) => x.value); return; }
+      if (c.otro) {
+        const sel = $(`#f_${tipo}_${c.otro}`);
+        const op = sel && sel.selectedOptions[0];
+        if (!op || !textoEsOtro(op.textContent)) { datos[c.k] = null; return; }
+        if (!el.value.trim()) throw new Error(`Eligió «${op.textContent}»: escriba cuál es en «${c.l}».`);
+      }
       let v = el.value.trim();
       if (v === '__nueva') v = '';
       if (c.req && v === '') throw new Error(`El campo "${c.l}" es obligatorio.`);
@@ -3925,6 +3946,17 @@
 
   // ---------- Conexión de controles del formulario en edición
   function conectarFormulario() {
+    // «Otro»: muestra la casilla para escribir cuál es
+    $$('.campo[data-otro]').forEach((d) => {
+      const sel = $('#' + d.dataset.otro);
+      if (!sel || sel.disabled) return;
+      sel.addEventListener('change', () => {
+        const op = sel.selectedOptions[0];
+        const antes = d.hidden;
+        d.hidden = !(op && textoEsOtro(op.textContent));
+        if (antes && !d.hidden) { const inp = $('input', d); if (inp) inp.focus(); }
+      });
+    });
     const dpto = $('#f_predio_cod_dpto');
     const mpio = $('#f_predio_cod_mpio');
     const ver = $('#f_predio_vereda_id');

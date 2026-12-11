@@ -143,9 +143,9 @@
     return (h.getFullYear() - f.getFullYear()) * 12 + (h.getMonth() - f.getMonth());
   }
 
-  const CAMPOS_PRODUCTOR = ['cod_dpto','tipo_doc','num_doc','nombres','apellidos','sexo','fecha_nac','telefono',
+  const CAMPOS_PRODUCTOR = ['cod_dpto','tipo_doc','tipo_doc_otro','num_doc','nombres','apellidos','sexo','fecha_nac','telefono',
     'correo','asociacion','observaciones'];
-  const CAMPOS_PREDIO = ['productor_id','nombre','num_predial','matricula','tenencia_id','area_declarada_ha',
+  const CAMPOS_PREDIO = ['productor_id','nombre','num_predial','matricula','tenencia_id','tenencia_otra','area_declarada_ha',
     'cod_mpio','vereda_id','altitud_msnm','como_llegar',
     // Por qué el área dibujada no coincide con la declarada (sql/55)
     'dif_area_motivo','dif_area_nota',
@@ -156,22 +156,24 @@
     'crit_ambiental','crit_territorio','crit_mejora','hab_voluntaria','hab_arraigo','hab_acceso','hab_jac',
     // Visión por aspecto (tabla 3) y contexto del mapa actual (tabla 1)
     'vision_ambiental','vision_productiva','vision_alimentacion','vision_infraestructura','vision_cambios','vision_capacidades',
-    'microcuenca','area_protegida','relacion_area_protegida','sistema_principal_id'];
+    'microcuenca','area_protegida','relacion_area_protegida','sistema_principal_id','sistema_otro'];
   const CAMPOS_PPS_PREDIO = CAMPOS_PREDIO.slice(CAMPOS_PREDIO.indexOf('vision_familia')).concat(['puntaje_seleccion']);
   const CAMPOS_LOTE = ['predio_id','cultivo_id','variedad','fecha_siembra','area_declarada_ha','num_plantas',
     'dist_surcos_m','dist_plantas_m','trazado','sistema','sombrio','estado','observaciones',
-    'escenario','zona_pps_id','cobertura_clc'];
+    'escenario','zona_pps_id','cobertura_clc','cual_otro'];
   const CAMPOS_ACCION = ['predio_id','accion_id','lote_id','elemento_linea_id','cantidad','unidad','plazo','prioridad','apoyos',
     'responsable','estado','observaciones'];
   // Puntaje de selección (misma fórmula de la base: 35 % ambiental, 35 % territorio, 30 % mejora)
   const puntaje = (p) => [p.crit_ambiental, p.crit_territorio, p.crit_mejora].some((v) => v == null || v === '') ? null
     : Math.round((0.35 * p.crit_ambiental + 0.35 * p.crit_territorio + 0.30 * p.crit_mejora) * 100) / 100;
 
-  const CAMPOS_ELEMENTO = ['predio_id','tipo_id','nombre','estado','permanencia','observaciones','escenario'];
+  const CAMPOS_ELEMENTO = ['predio_id','tipo_id','nombre','estado','permanencia','observaciones','escenario','cual_otro'];
   const TABLA_ELEMENTO = { linea: 'elemento_linea', punto: 'elemento_punto', area: 'elemento_area' };
   // Lista de cada geometría en {lineas, puntos, areas}
   const LISTA_ELEMENTO = { linea: 'lineas', punto: 'puntos', area: 'areas' };
 
+  // Igual que productores.nombre_otro (sql/77): «Otro» + lo escrito → «Otro: lo escrito»
+  const nombreOtro = (n, cual) => (n && /^otro/i.test(n) && cual && String(cual).trim()) ? 'Otro: ' + String(cual).trim() : n;
   function tomar(o, campos) {
     const r = {};
     campos.forEach((k) => { if (k in o) r[k] = (o[k] === '' ? null : o[k]); });
@@ -874,7 +876,7 @@
       Object.keys(o).forEach((k) => { if (k !== 'id' && k !== '_id') f[k] = o[k] === '' ? null : o[k]; });
       f.escenario = f.escenario || 'actual';
       conGeom(f, geom, 'poligono');
-      if ('cultivo_id' in o) f.cultivo = nombreEn(cat && cat.cultivos, o.cultivo_id);
+      if ('cultivo_id' in o) f.cultivo = nombreOtro(nombreEn(cat && cat.cultivos, o.cultivo_id), f.cual_otro);
       if ('zona_pps_id' in o && pps) {
         const z = (pps.zonas || []).find((x) => String(x.id) === String(o.zona_pps_id));
         f.zona_pps = z ? z.nombre : null; f.zona_color = z ? z.color : null;
@@ -898,14 +900,14 @@
       if (g === 'area' && geom) f.area_ha = f.area_sig_ha;
       if ('tipo_id' in o) {
         const t = (cat && cat.tiposElemento || []).find((x) => String(x.id) === String(o.tipo_id));
-        f.tipo = t ? t.nombre : null; f.grupo = t ? t.grupo : null;
+        f.tipo = t ? nombreOtro(t.nombre, f.cual_otro) : null; f.grupo = t ? t.grupo : null;
       }
       f._pendiente = true;
     }
     function aplicarPredio(p, op) {
       const [o, geom] = op.args;
       Object.keys(o).forEach((k) => { if (k !== 'id') p[k] = o[k] === '' ? null : o[k]; });
-      if ('tenencia_id' in o) p.tenencia = nombreEn(cat && cat.tenencias, o.tenencia_id);
+      if ('tenencia_id' in o) p.tenencia = nombreOtro(nombreEn(cat && cat.tenencias, o.tenencia_id), p.tenencia_otra);
       if (geom) conGeom(p, geom, 'poligono');
       p._pendiente = true;
     }
@@ -973,7 +975,7 @@
         municipio: nombreDe(D.municipios.map((m) => ({ id: m.cod_mpio, nombre: m.nombre })), 'id', p.cod_mpio),
         vereda: nombreDe(D.veredas, 'id', p.vereda_id),
         vereda_validada: (D.veredas.find((v) => v.id === p.vereda_id) || {}).validada,
-        tenencia: nombreDe(D.tenencias, 'id', p.tenencia_id),
+        tenencia: nombreOtro(nombreDe(D.tenencias, 'id', p.tenencia_id), p.tenencia_otra),
         num_doc: pr.num_doc,
         productor: [pr.nombres, pr.apellidos].filter(Boolean).join(' '),
         n_lotes: ls.length,
@@ -1062,13 +1064,13 @@
         geojson: l.geom || null,
         area_sig_ha: area,
         cod_predio: p.cod_predio, predio: p.nombre,
-        cultivo: cu.nombre || null, tipo_cobertura: cu.tipo || null,
+        cultivo: nombreOtro(cu.nombre, l.cual_otro) || null, tipo_cobertura: cu.tipo || null,
         edad_meses: edadMeses(l.fecha_siembra)
       }, siembra(l, area));
     }
     function vElemento(e, geometria) {
       const t = D.tiposElemento.find((x) => x.id === +e.tipo_id) || {};
-      const r = Object.assign({}, e, { tipo: t.nombre, grupo: t.grupo, geojson: e.geom, escenario: e.escenario || 'actual' });
+      const r = Object.assign({}, e, { tipo: nombreOtro(t.nombre, e.cual_otro), grupo: t.grupo, geojson: e.geom, escenario: e.escenario || 'actual' });
       if (geometria === 'linea') r.longitud_m = Math.round(longitudM(e.geom) * 10) / 10;
       else if (geometria === 'area') { r.area_ha = Math.round(areaHa(e.geom) * 10000) / 10000; const c = centro(e.geom); r.longitud = c[0]; r.latitud = c[1]; }
       else { r.latitud = e.geom.coordinates[1]; r.longitud = e.geom.coordinates[0]; }
@@ -1264,7 +1266,7 @@
           const p = D.predios.find((x) => x.id === e.predio_id), t = D.tiposElemento.find((x) => x.id === +e.tipo_id) || {};
           const c = e.geom.type === 'Point' ? e.geom.coordinates : (e.geom.coordinates[0] || [])[Math.floor(((e.geom.coordinates[0] || []).length - 1) / 2)];
           const en = c ? a9377(c[0], c[1]) : null;
-          return Object.assign({ escenario: e.escenario || 'actual' }, base(p), { geometria: g, grupo: t.grupo, tipo: t.nombre,
+          return Object.assign({ escenario: e.escenario || 'actual' }, base(p), { geometria: g, grupo: t.grupo, tipo: nombreOtro(t.nombre, e.cual_otro),
             nombre: e.nombre || null, longitud_m: g === 'Línea' ? Math.round(longitudM(e.geom) * 10) / 10 : null,
             latitud: c ? +c[1].toFixed(6) : null, longitud: c ? +c[0].toFixed(6) : null,
             este_9377: en ? +en[0].toFixed(1) : null, norte_9377: en ? +en[1].toFixed(1) : null, observaciones: e.observaciones || null });
