@@ -1431,7 +1431,7 @@
         const p = D.predios.find((x) => x.id === predioId);
         let c = p && (p.punto || (p.geom && p.geom.coordinates));
         while (c && Array.isArray(c[0])) c = c[0];
-        return espera(c ? { lat: c[1] - 0.0008, lon: c[0] + 0.0006, fuente: 'demostración' } : null);
+        return espera(c ? { lat: c[1] - 0.0008, lon: c[0] + 0.0006, fuente: 'demostración', dist_limite_m: p.geom ? 85 : null } : null);
       },
       async tecnicosMunicipios() { return espera([...new Set(D.predios.map((p) => p.cod_mpio))].map((m) => ({ cod_mpio: m, nombre: 'Técnico de ejemplo' }))); },
       async posibilidadesManejo(id) { return espera((D.posibilidades || {})[id] || []); },
