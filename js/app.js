@@ -4728,7 +4728,7 @@
   const aprobables = (g) => g.filter((c) => !(c.campo === 'punto' && c.limite_m != null));
   const MOTIVOS_PUNTO = { punto_fuera: 'el punto anterior se tomó fuera del predio', punto_otra_parte: 'el punto anterior se tomó en otra parte del predio',
     punto_errado: 'el punto anterior estaba errado', no_sabe: 'no se sabe', otro: 'otro' };
-  function verCorreccionEnMapa(id) {
+  async function verCorreccionEnMapa(id) {
     const c = (S.correcciones || []).find((x) => x.id === id);
     if (!c || c.lat_nueva == null) return;
     if (!capaCorr) capaCorr = L.layerGroup().addTo(map);
@@ -4743,6 +4743,16 @@
       L.circleMarker(actual, { radius: 8, color: '#ffffff', weight: 2, fillColor: '#6b7570', fillOpacity: 1 })
         .bindTooltip('Punto actual', { permanent: true, direction: 'bottom' }).addTo(capaCorr);
       L.polyline([actual, nuevo], { color: '#e9a23b', weight: 2, dashArray: '6 6' }).addTo(capaCorr);
+    }
+    // Solo el administrador: la coordenada original del Humboldt (sql/78)
+    if (esAdmin()) {
+      const h = await api.puntoHumboldt(c.predio_id).catch(() => null);
+      if (h && h.lat != null) {
+        const hu = L.latLng(h.lat, h.lon);
+        pts.push(hu);
+        L.circleMarker(hu, { radius: 8, color: '#ffffff', weight: 2, fillColor: '#8e24aa', fillOpacity: 1 })
+          .bindTooltip('Humboldt (original)', { permanent: true, direction: 'right' }).addTo(capaCorr);
+      }
     }
     map.fitBounds(L.latLngBounds(pts).pad(0.6), { maxZoom: 17 });
     document.body.classList.remove('menu-abierto');
