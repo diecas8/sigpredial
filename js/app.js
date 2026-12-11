@@ -1345,6 +1345,11 @@
         .bindTooltip(`Predio ${esc(S.predio.cod_predio)} · punto de la visita<br><b>Pendiente de delimitar</b>`, { sticky: true })
         .addTo(capaPredio);
     }
+    if (humVigente() && editandoCapa !== 'predio') {
+      L.circleMarker([S.hum.lat, S.hum.lon], { radius: 8, color: '#ffffff', weight: 2, fillColor: '#8e24aa', fillOpacity: 1 })
+        .bindTooltip(`<b>Humboldt (original)</b><br>${num(S.hum.lat, 6)}, ${num(S.hum.lon, 6)}<br>${esc(textoHumLimite(S.hum))}`, { sticky: true })
+        .addTo(capaPredio);
+    }
     // Lotes según la vista del mapa: actual, finca soñada o las dos superpuestas
     // (en la superpuesta lo actual va solo como contorno punteado, debajo de lo propuesto)
     const vista = S.pps ? S.vistaMapa : 'actual';
@@ -2402,6 +2407,7 @@
       S.determinantes = det || []; S.detPredio = id; S.suelos = suelos || [];
       S.tecnicoPredio = null;   // técnico del municipio, para la ficha (se carga aparte para no demorar)
       api.tecnicoDe(id).then((t) => { if (S.predio && S.predio.id === id) S.tecnicoPredio = t; }).catch(() => {});
+      cargarHumboldt(id);
       S.lote = null; S.elemento = null; S.accion = null;
       await cargarPPS(id);
       S.tab = 'predio';
@@ -2450,9 +2456,38 @@
       if (ajustados.length) {
         aviso('Con el límite nuevo se recortó lo que quedaba por fuera del predio: ' + ajustados.join(', ') + '.', 'alerta');
       }
+      cargarHumboldt(id);
     }
     render();
     dibujarSeleccion(true);
+  }
+
+  // Coordenada original del Humboldt (antes de delimitar). Solo el administrador (sql/78-80).
+  // Se carga aparte para no demorar la apertura del predio.
+  function cargarHumboldt(id) {
+    S.hum = null;
+    if (!esAdmin()) return;
+    api.puntoHumboldt(id).then((h) => {
+      if (!S.predio || S.predio.id !== id) return;
+      S.hum = h ? Object.assign({ predio: id }, h) : null;
+      const b = $('#bloqueHum'); if (b) b.innerHTML = htmlHumboldt();
+      if (!S.modoGeom) dibujarSeleccion(false);
+    }).catch(() => {});
+  }
+  const humVigente = () => esAdmin() && S.hum && S.predio && S.hum.predio === S.predio.id && S.hum.lat != null;
+  const textoHumLimite = (h) => (h.dist_limite_m == null ? 'el predio aún no tiene límite'
+    : h.dist_limite_m < 0.5 ? 'cae dentro del límite' : `queda a ${num(h.dist_limite_m, 0)} m del límite`);
+  function htmlHumboldt() {
+    if (!humVigente()) return '';
+    const h = S.hum;
+    const c = window.SIP_GEO ? window.SIP_GEO.a9377(h.lon, h.lat) : null;
+    const fuera = h.dist_limite_m != null && h.dist_limite_m >= 0.5;
+    return `<div class="dif-area" style="border-left-color:#8e24aa;background:${fuera ? '#fbeefd' : '#f6f0f8'}">
+      <b>🟣 Coordenada del Humboldt</b> <small>(solo la ve el administrador)</small><br>
+      ${num(h.lat, 6)}, ${num(h.lon, 6)}${c ? ` · Este ${num(c[0], 1)} · Norte ${num(c[1], 1)} (Origen Nacional)` : ''}<br>
+      ${fuera ? '<b>' + esc(textoHumLimite(h)) + '</b>' : esc(textoHumLimite(h))}
+      <small> · fuente: ${esc(h.fuente || '')}</small>
+      <button class="btn btn-borde btn-peq" data-accion="ver-humboldt">Ver en el mapa</button></div>`;
   }
 
   async function recargarLotes(loteId) {
@@ -2957,6 +2992,7 @@
           ? ' el ' + esc(new Date(p.delimitado_en).toLocaleDateString('es-CO', { day: 'numeric', month: 'short', year: 'numeric' })) : ''}</p>` : ''}
         ${puede ? guia('limite', !p.geojson) : ''}
         ${bloqueDifArea(p, puede)}
+        ${esAdmin() ? `<div id="bloqueHum">${htmlHumboldt()}</div>` : ''}
         <p class="sin-datos">${p.geojson
           ? 'El código, el área SIG y la ubicación se calculan automáticamente a partir del límite.'
           : (p.latitud != null
@@ -4367,6 +4403,13 @@
       await revisarCorrecciones([btn.dataset.id], false);
     } else if (a === 'corr-aprobar-todas') {
       await revisarCorrecciones(aprobables((S.correcciones || []).filter((c) => c.predio_id === btn.dataset.predio)).map((c) => c.id), true);
+    } else if (a === 'ver-humboldt') {
+      if (humVigente()) {
+        const hu = L.latLng(S.hum.lat, S.hum.lon);
+        const b = S.predio.geojson ? L.geoJSON(S.predio.geojson).getBounds().extend(hu) : L.latLngBounds([hu, hu]);
+        map.fitBounds(b.pad(0.3), { maxZoom: 17 });
+        document.body.classList.remove('menu-abierto');
+      }
     } else if (a === 'corr-mapa') {
       verCorreccionEnMapa(btn.dataset.id);
     } else if (a === 'borrar-encuesta') {
