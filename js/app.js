@@ -1345,7 +1345,7 @@
         .bindTooltip(`Predio ${esc(S.predio.cod_predio)} · punto de la visita<br><b>Pendiente de delimitar</b>`, { sticky: true })
         .addTo(capaPredio);
     }
-    if (humVigente() && editandoCapa !== 'predio') {
+    if (humVigente() && humMostrar() && editandoCapa !== 'predio') {
       L.circleMarker([S.hum.lat, S.hum.lon], { radius: 8, color: '#ffffff', weight: 2, fillColor: '#8e24aa', fillOpacity: 1 })
         .bindTooltip(`<b>Humboldt (original)</b><br>${num(S.hum.lat, 6)}, ${num(S.hum.lon, 6)}<br>${esc(textoHumLimite(S.hum))}`, { sticky: true })
         .addTo(capaPredio);
@@ -2479,15 +2479,19 @@
     : h.dist_limite_m < 0.5 ? 'cae dentro del límite' : `queda a ${num(h.dist_limite_m, 0)} m del límite`);
   function htmlHumboldt() {
     if (!humVigente()) return '';
+    if (!humMostrar()) {
+      return `<p style="margin:8px 0"><button class="btn btn-borde btn-peq" data-accion="alternar-humboldt">🟣 Mostrar punto del Humboldt</button></p>`;
+    }
     const h = S.hum;
     const c = window.SIP_GEO ? window.SIP_GEO.a9377(h.lon, h.lat) : null;
     const fuera = h.dist_limite_m != null && h.dist_limite_m >= 0.5;
     return `<div class="dif-area" style="border-left-color:#8e24aa;background:${fuera ? '#fbeefd' : '#f6f0f8'}">
-      <b>🟣 Coordenada del Humboldt</b> <small>(solo la ven administración y coordinación)</small><br>
+      <b>🟣 Coordenada del Humboldt</b> <small>(punto inicial del listado de predios seleccionados)</small><br>
       ${num(h.lat, 6)}, ${num(h.lon, 6)}${c ? ` · Este ${num(c[0], 1)} · Norte ${num(c[1], 1)} (Origen Nacional)` : ''}<br>
       ${fuera ? '<b>' + esc(textoHumLimite(h)) + '</b>' : esc(textoHumLimite(h))}
       <small> · fuente: ${esc(h.fuente || '')}</small>
-      <button class="btn btn-borde btn-peq" data-accion="ver-humboldt">Ver en el mapa</button></div>`;
+      <button class="btn btn-borde btn-peq" data-accion="ver-humboldt">Ver en el mapa</button>
+      <button class="btn btn-borde btn-peq" data-accion="alternar-humboldt">Ocultar</button></div>`;
   }
 
   async function recargarLotes(loteId) {
@@ -2554,7 +2558,11 @@
   }
   const esAdmin = () => api.demo || (S.perfil && S.perfil.rol === 'admin');
   // Coordenada original del Humboldt: administrador o usuario con el permiso ve_humboldt (sql/81)
-  const veHumboldt = () => esAdmin() || !!(S.perfil && S.perfil.activo !== false && S.perfil.ve_humboldt);
+  // y los técnicos, cada uno en sus predios (sql/82)
+  const veHumboldt = () => esAdmin() || !!(S.perfil && S.perfil.activo !== false && (S.perfil.ve_humboldt || S.perfil.rol === 'tecnico'));
+  // Cada usuario decide si muestra u oculta el punto del Humboldt (se recuerda en este equipo).
+  // Por defecto: oculto para los técnicos, visible para administración y coordinación.
+  const humMostrar = () => { const v = leer('sip_ver_humboldt'); return v == null ? !(S.perfil && S.perfil.rol === 'tecnico') : v === '1'; };
   const esCoordinador = () => api.demo || (S.perfil && ['coordinador', 'admin'].includes(S.perfil.rol));
   // Ve lo mismo que un coordinador (solo lectura si es «consulta» con seguimiento)
   const veSeguimiento = () => esCoordinador() || !!(S.perfil && S.perfil.rol === 'consulta' && S.perfil.seguimiento);
@@ -4405,6 +4413,10 @@
       await revisarCorrecciones([btn.dataset.id], false);
     } else if (a === 'corr-aprobar-todas') {
       await revisarCorrecciones(aprobables((S.correcciones || []).filter((c) => c.predio_id === btn.dataset.predio)).map((c) => c.id), true);
+    } else if (a === 'alternar-humboldt') {
+      grabar('sip_ver_humboldt', humMostrar() ? '0' : '1');
+      const b = $('#bloqueHum'); if (b) b.innerHTML = htmlHumboldt();
+      if (!S.modoGeom) dibujarSeleccion(false);
     } else if (a === 'ver-humboldt') {
       if (humVigente()) {
         const hu = L.latLng(S.hum.lat, S.hum.lon);
