@@ -4683,8 +4683,9 @@
   }
 
   // ---------- Encuestas de prueba o de taller de la Visita 1 (solo administrador)
-  // Se reconocen porque el técnico escribió PRUEBA, ENSAYO, TALLER o PRÁCTICA en la pregunta 90 (observaciones)
-  const ES_PRUEBA = /\b(prueba|ensayo|taller|pr[aá]ctica)s?\b/i;
+  // Se reconocen porque el técnico escribió PRUEBA en la pregunta 90 (observaciones). Solo esa palabra:
+  // «prácticas», «taller» o «ensayo» aparecen también en encuestas reales.
+  const ES_PRUEBA = /\bpruebas?\b/i;
   async function contarPruebasKobo() {
     const b = $('#btnPruebasKobo');
     if (!b) return;
@@ -4710,7 +4711,7 @@
     };
     el.innerHTML = `<div class="titulo">${todas ? 'Todas las encuestas de la Visita 1' : 'Encuestas de prueba (Visita 1)'}</div>` +
       (lista.length ? lista.map(fila).join('') : `<p class="sin-datos">${todas ? 'Todavía no ha llegado ninguna encuesta de la Visita 1.'
-        : 'No hay encuestas marcadas como prueba. Se reconocen porque llevan PRUEBA, ENSAYO o TALLER en la pregunta 90 (observaciones).'}</p>`) +
+        : 'No hay encuestas marcadas como prueba. Se reconocen porque llevan la palabra PRUEBA en la pregunta 90 (observaciones).'}</p>`) +
       `<p class="sin-datos">Al borrar una encuesta se deshacen los cambios que hizo en el predio (correcciones aprobadas, punto de la visita, teléfono…), salvo los que alguien haya vuelto a cambiar después.</p>` +
       (todas ? '<button class="btn btn-borde btn-peq" data-accion="ver-pruebas">Ver solo las de prueba</button>'
         : `<button class="btn btn-borde btn-peq" data-accion="ver-todas-visita1">Ver todas las encuestas de la Visita 1 (${v.length})</button>`);
