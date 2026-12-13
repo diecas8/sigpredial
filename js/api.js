@@ -452,7 +452,7 @@
       async encuestasVisita1() {
         const r = await sb.from('caracterizacion')
           .select('id,formulario,tecnico,kobo_usuario,fecha_visita,recibido_en,estado,error,predio_id,obs:datos->>observaciones,predio:predio_id(cod_predio,nombre)')
-          .eq('proyecto', 'zap2_visita1').order('recibido_en', { ascending: false }).limit(500);
+          .in('proyecto', ['zap2_visita1', 'zap2_reemplazo']).order('recibido_en', { ascending: false }).limit(500);
         if (r.error && /does not exist|schema cache/i.test(r.error.message)) return [];
         return ok(r);
       },
@@ -473,8 +473,8 @@
       async visita1Excel(codDpto) {
         const sel = 'id,fecha_visita,tecnico,kobo_usuario,estado,recibido_en,datos,predio:predio_id(cod_predio,cod_humboldt,nombre,cod_mpio,municipio:cod_mpio(nombre))';
         const [v, b, c] = await Promise.all([
-          sb.from('caracterizacion').select(sel).eq('proyecto', 'zap2_visita1').eq('cod_dpto', codDpto).order('fecha_visita').limit(5000),
-          sb.from('caracterizacion').select(sel).neq('proyecto', 'zap2_visita1').eq('cod_dpto', codDpto).order('fecha_visita').limit(5000),
+          sb.from('caracterizacion').select(sel).in('proyecto', ['zap2_visita1', 'zap2_reemplazo']).eq('cod_dpto', codDpto).order('fecha_visita').limit(5000),
+          sb.from('caracterizacion').select(sel).not('proyecto', 'in', '(zap2_visita1,zap2_reemplazo)').eq('cod_dpto', codDpto).order('fecha_visita').limit(5000),
           sb.from('r_correcciones').select('*').eq('cod_dpto', codDpto).order('cod_predio').limit(5000)]);
         return { visitas: ok(v), lineaBase: ok(b), correcciones: c.error ? [] : c.data };
       },

@@ -3430,7 +3430,46 @@
         ${v1.length ? `✓ Visita 1 del ${esc(v1[0].fecha_visita || String(v1[0].recibido_en).slice(0, 10))}` : '○ Visita 1 pendiente'}
         ${pend ? ` · <b>${pend} corrección(es) por aprobar</b>` : ''}</p></div>`;
   }
-  const esVisita1 = (c) => c.proyecto === 'zap2_visita1' || (c.datos && c.datos.proyecto === 'zap2_visita1');
+  // La encuesta de un predio de reemplazo (sql/87) trae la Visita 1 completa: cuenta como Visita 1
+  const PROY_V1 = ['zap2_visita1', 'zap2_reemplazo'];
+  const esVisita1 = (c) => PROY_V1.includes(c.proyecto) || !!(c.datos && PROY_V1.includes(c.datos.proyecto));
+  const esReemplazo = (c) => c.proyecto === 'zap2_reemplazo' || !!(c.datos && c.datos.proyecto === 'zap2_reemplazo');
+  // Encuesta inicial del formulario «Predio de reemplazo» (selección del predio)
+  const REEMPLAZO_INI = [
+    ['informante_nombre', 'I-1. Nombre de quien responde'],
+    ['informante_relacion', 'I-2. Relación con el propietario', { propietario: 'Propietario(a) o poseedor(a)', familiar: 'Familiar', administrador: 'Administrador(a)', otro: 'Otra persona' }],
+    ['hab_voluntaria', 'I-3. ¿La familia participa de manera voluntaria?', 'si_no'],
+    ['hab_arraigo', 'I-4. ¿Vive o trabaja de forma permanente en el predio (arraigo)?', 'si_no'],
+    ['hab_acceso', 'I-5. ¿El acceso al predio es seguro para el equipo técnico?', 'si_no'],
+    ['hab_jac', 'I-6. ¿Está vinculada a la Junta de Acción Comunal?', 'si_no'],
+    ['crit_ambiental', 'I-7. Importancia ambiental (0 a 35)'],
+    ['crit_territorio', 'I-8. Aporte al territorio (0 a 35)'],
+    ['crit_mejora', 'I-9. Posibilidad de mejora (0 a 30)'],
+    ['puntaje_seleccion', 'Puntaje de selección (de 100)'],
+    ['lineas_productivas', 'I-10. Líneas productivas', { cacao: 'Cacao', cafe: 'Café', cana: 'Caña', caucho: 'Caucho', platano: 'Plátano', yuca: 'Yuca', maiz: 'Maíz', frutales: 'Frutales', palma: 'Palma de aceite', maderables: 'Árboles maderables', pancoger: 'Pancoger / huerta', ganaderia: 'Ganadería', porcicola: 'Porcícola', avicultura: 'Avicultura', piscicultura: 'Piscicultura', apicultura: 'Apicultura / meliponicultura', otra: 'Otra' }],
+    ['linea_otra', 'Otra línea productiva'],
+    ['terreno', 'I-11. Terreno', { plano: 'Plano', semiplano: 'Semiplano', ondulado: 'Ondulado', quebrado: 'Quebrado (muchas lomas)', mixto: 'Mixto' }],
+    ['horas_cabecera', 'I-12. Tiempo a la cabecera municipal (horas)'],
+    ['conectividad', 'I-13. ¿Conecta con bosques o áreas naturales vecinas?', 'si_no'],
+    ['areas_conservar', 'I-14. Áreas que le gustaría conservar'],
+    ['fauna', 'I-15. Animales silvestres que se ven'],
+    ['especies_vegetales', 'I-16. Árboles y plantas nativas'],
+    ['dispuesto_cambios', 'I-17. ¿Dispuesta a hacer cambios en el manejo del predio?', 'si_no'],
+    ['actividad_fortalecer', 'I-18. Actividad productiva a fortalecer'],
+    ['apoyo_prioritario', 'I-19. Apoyo prioritario'],
+    ['acciones_sostenibilidad', 'I-20. Acciones para que el predio sea más sostenible']];
+  const MOTIVO_REEMPLAZO = { renuncia: 'Renunció al proyecto', vendio: 'Vendió o entregó el predio', fallecimiento: 'Falleció',
+    no_cumple: 'No cumple las condiciones', no_localizado: 'No fue posible localizarlo', otro: 'Otro' };
+  function bloqueReemplazo(d) {
+    const op = (o, v) => o === 'si_no' ? ({ si: 'Sí', no: 'No' }[v] || v)
+      : o ? String(v).split(/\s+/).map((x) => o[x] || x.replace(/_/g, ' ')).join(', ') : v;
+    const filas = REEMPLAZO_INI.filter(([k]) => d[k] != null && d[k] !== '')
+      .map(([k, l, o]) => `<tr><th>${esc(l)}</th><td>${esc(op(o, d[k]))}</td></tr>`).join('');
+    const motivo = (MOTIVO_REEMPLAZO[d.motivo_reemplazo] || d.motivo_reemplazo || '') + (d.motivo_reemplazo_det ? ': ' + d.motivo_reemplazo_det : '');
+    return `<p class="aviso">🔁 Predio de reemplazo: entra en lugar de <b>${esc(d.reemplaza || '')}</b>${d.reemplaza_humboldt ? ' (' + esc(d.reemplaza_humboldt) + ')' : ''}${motivo ? ' · motivo: ' + esc(motivo) : ''}.</p>
+      ${filas ? `<details class="todas" open><summary>Encuesta inicial (selección del predio)</summary>
+        <table class="tabla tabla-ficha"><tbody>${filas}</tbody></table></details>` : ''}`;
+  }
 
   // Valor de una respuesta de la Visita 1 con la etiqueta de su opción
   function valorV1(campo, v) {
@@ -3476,10 +3515,11 @@
       const d = c.datos || {};
       const suyas = corr.filter((k) => k.caracterizacion_id === c.id);
       return `<div class="tarjeta">
-        <div class="tarjeta-cab"><h2>Visita 1 · ${esc(c.fecha_visita || String(c.recibido_en).slice(0, 10))}</h2>
+        <div class="tarjeta-cab"><h2>${esReemplazo(c) ? 'Predio de reemplazo · Visita 1' : 'Visita 1'} · ${esc(c.fecha_visita || String(c.recibido_en).slice(0, 10))}</h2>
           <span class="chip${c.estado === 'error' ? ' chip-naranja' : ''}">${esc(c.estado)}</span></div>
-        <p class="sin-datos">Técnico: ${esc(c.tecnico || c.kobo_usuario || 'sin dato')} · formulario del Anexo 1 v4</p>
+        <p class="sin-datos">Técnico: ${esc(c.tecnico || c.kobo_usuario || 'sin dato')} · ${esReemplazo(c) ? 'formulario «Predio de reemplazo»' : 'formulario del Anexo 1 v4'}</p>
         ${c.estado === 'error' ? `<p class="aviso">⚠ ${esc(c.error)}</p>` : ''}
+        ${esReemplazo(c) ? bloqueReemplazo(d) : ''}
         ${suyas.length ? `<h3 class="sub">Correcciones a los datos del predio</h3><table class="tabla"><thead><tr><th>Dato</th><th>Antes</th><th>Propuesto</th><th>Estado</th></tr></thead><tbody>${
           suyas.map((k) => `<tr><td>${esc(k.dato_corregido)}</td><td>${esc(k.valor_actual || 'vacío')}</td><td>${esc(k.valor_nuevo)}</td>
             <td>${esc(ESTADO[k.estado] || k.estado)}${k.nota ? ' · «' + esc(k.nota) + '»' : ''}</td></tr>`).join('')}</tbody></table>
