@@ -279,6 +279,9 @@
       async tablero(codDpto) { return ok(await sb.rpc('tablero', { p_dpto: codDpto || null })); },
       // Alertas de calidad de datos (sql/67): la base filtra por los municipios del usuario
       async alertasDatos(codDpto) { return ok(await sb.rpc('alertas_datos', { p_dpto: codDpto || null })); },
+      // Registro de uso: quién abre alertas y tablero (sql/86). Si falla, no interrumpe nada.
+      async registrarUso(seccion) { try { await sb.rpc('registrar_uso', { p_seccion: seccion }); } catch (e) { /* sin registro */ } },
+      async resumenUso() { return ok(await sb.rpc('resumen_uso')); },
       // Determinantes y zonificación ambiental de todos los predios que el usuario ve (sql/71)
       async determinantesResumen(codDpto) { return ok(await sb.rpc('determinantes_resumen', { p_dpto: codDpto || null })); },
       // Respaldo (solo administrador): una tabla completa, de a 1000 filas
@@ -1440,6 +1443,8 @@
       async soyEquipoAnexo4() { return espera(true); },
       async tablero(codDpto) { return espera(tableroDemo(codDpto)); },
       async alertasDatos() { return espera({ generado: new Date().toISOString(), reglas: [], alertas: [] }); },
+      async registrarUso() { return espera(); },
+      async resumenUso() { return espera([]); },
       async determinantesResumen() { return espera([]); },
       async respaldoTabla() { return espera([]); },
       async guardarMeta(codDpto, predios, hectareas) {
