@@ -42,6 +42,7 @@ window.SIP_CONFIG = {
     { nombre: "Veredas ZAP · Caquetá (Instituto Humboldt)", archivo: "capas/caqueta/veredas_zap.geojson", tipo: "vereda", etiquetas_desde: 12, dpto: "18", color: "#7cf0c8" },
     { nombre: "Municipios · Meta",    archivo: "capas/meta/municipios.geojson",    tipo: "municipio", etiquetas_desde: 8,  dpto: "50" },
     { nombre: "Veredas · Meta (TDR 26-153)", archivo: "capas/meta/veredas.geojson", tipo: "vereda",  etiquetas_desde: 12, dpto: "50" },
+    { nombre: "Veredas ZAP · Meta (Instituto Humboldt)", archivo: "capas/meta/veredas_zap.geojson", tipo: "vereda", etiquetas_desde: 12, dpto: "50", color: "#7cf0c8" },
     // Vías y ríos (OpenStreetMap, recortados al área del proyecto). Se dibujan debajo de todo y
     // aparecen según el zoom: vías principales y ríos siempre; secundarias desde zoom 9;
     // terciarias y quebradas al acercarse (zoom 12).
