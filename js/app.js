@@ -5849,6 +5849,7 @@
     $('#tablero').hidden = false;
     const b = $('#btnTablero');
     b.textContent = '🗺 Volver al mapa'; b.setAttribute('aria-pressed', 'true');
+    api.registrarUso('tablero');
     await cargarTablero();
   }
   function cerrarTablero() {
@@ -6044,10 +6045,37 @@
           ${d.tecnicos.map((x) => `<tr><td>${esc(x.tecnico)}</td><td class="num">${x.predios}</td><td class="num">${x.caracterizados}</td>
             <td class="num">${x.delimitados}</td>${conSonada ? `<td class="num">${x.finca_sonada ?? '—'}</td><td class="num">${x.vision ?? '—'}</td>` : ''}<td class="num">${x.con_ficha}</td><td class="num">${x.por_corregir || '—'}</td></tr>`).join('')}
           </tbody></table>` : '<p class="sin-datos">Sin datos.</p>'}</section>
+      ${esAdmin() ? `<section class="tarjeta" id="tbUso"><div class="tarjeta-cab"><h2>Uso del tablero y las alertas</h2>
+        <small class="sin-datos">Solo lo ve el administrador · se registra desde el 13 dic 2026</small></div>
+        <p class="sin-datos">Cargando…</p></section>` : ''}
       <p class="tb-pie">Sigpredial ${VERSION} · Corporación Biocomercio Sostenible · Información con fines de gestión del proyecto.
         Datos personales protegidos (Ley 1581 de 2012).</p>
     </div>
     <div id="tbTip" class="tb-tip" hidden></div>`;
+    if (esAdmin()) cargarUso();
+  }
+
+  // Quién ha abierto el tablero y las alertas (sql/86), solo administrador
+  async function cargarUso() {
+    const el = $('#tbUso');
+    if (!el) return;
+    const fecha = (f) => (f ? new Date(f).toLocaleString('es-CO', { dateStyle: 'medium', timeStyle: 'short' }) : '—');
+    const ROL = { tecnico: 'Técnico', coordinador: 'Coordinación', consulta: 'Consulta' };
+    const DPTO = { 18: 'Caquetá', 50: 'Meta' };
+    try {
+      let filas = await api.resumenUso() || [];
+      if (T.dpto) filas = filas.filter((f) => !f.cod_dpto || f.cod_dpto === T.dpto);
+      const cab = el.querySelector('.tarjeta-cab').outerHTML;
+      el.innerHTML = cab + (filas.length ? `<table class="tabla tb-tabla"><thead><tr><th>Persona</th><th>Rol</th><th>Departamento</th>
+        <th>Último inicio de sesión</th><th class="num">Alertas (veces)</th><th>Última vez en alertas</th>
+        <th class="num">Tablero (veces)</th><th>Última vez en tablero</th></tr></thead><tbody>
+        ${filas.map((f) => `<tr><td>${esc(f.nombre)}</td><td>${esc(ROL[f.rol] || f.rol)}</td><td>${esc(DPTO[f.cod_dpto] || 'Todos')}</td>
+          <td>${fecha(f.ultimo_ingreso)}</td><td class="num">${f.alertas_veces || '—'}</td><td>${fecha(f.alertas_ultima)}</td>
+          <td class="num">${f.tablero_veces || '—'}</td><td>${fecha(f.tablero_ultima)}</td></tr>`).join('')}
+        </tbody></table>` : '<p class="sin-datos">Sin datos.</p>');
+    } catch (e) {
+      el.querySelector('p').textContent = 'No se pudo cargar el registro de uso: ' + e.message;
+    }
   }
 
   // ===================== ALERTAS DE CALIDAD DE DATOS (sql/67) =====================
@@ -6064,6 +6092,7 @@
     $('#alertasDatos').hidden = false;
     const b = $('#btnAlertas');
     b.textContent = '🗺 Volver al mapa'; b.setAttribute('aria-pressed', 'true');
+    api.registrarUso('alertas');
     await cargarAlertas();
   }
   function cerrarAlertas() {
