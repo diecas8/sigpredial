@@ -6069,20 +6069,20 @@
         <section class="tarjeta"><div class="tarjeta-cab"><h2>Hectáreas por cultivo o cobertura</h2><small class="sin-datos">Lotes dibujados</small></div>
           ${graficoCultivos(d.cultivos || [])}</section>
       </div>
-      <section class="tarjeta"><div class="tarjeta-cab"><h2>Por municipio</h2></div>
+      <section class="tarjeta"><div class="tarjeta-cab"><h2>Por municipio</h2><small class="sin-datos">Pase el mouse por un municipio para ver su gráfico de avance</small></div>
         ${d.municipios.length ? `<table class="tabla tb-tabla"><thead><tr><th>Departamento</th><th>Municipio</th><th class="num">Predios</th>
           <th class="num">Caracterizados</th><th class="num">Delimitados</th>${conSonada ? `<th class="num" title="Predios con al menos un lote propuesto (finca soñada) dibujado">Finca soñada</th>
           <th class="num" title="Los 7 párrafos de la visión escritos; entre paréntesis, los incompletos">Visión</th>` : ''}<th class="num">Con ficha</th><th class="num">Hectáreas</th>
           <th class="num" title="Predios incompletos (rojo) y por revisar (amarillo)">Por corregir</th></tr></thead><tbody>
-          ${d.municipios.map((m) => `<tr><td>${esc(m.departamento)}</td><td>${esc(m.municipio)}</td><td class="num">${m.predios}</td>
+          ${d.municipios.map((m) => `<tr class="tb-fila-radar" data-tip="${esc(radarMunicipio(m, d.municipios, conSonada))}"><td>${esc(m.departamento)}</td><td>${esc(m.municipio)}</td><td class="num">${m.predios}</td>
             <td class="num">${m.caracterizados}</td><td class="num">${m.delimitados}</td>${conSonada ? `<td class="num">${conCurso(m.finca_sonada, m.finca_sonada_curso)}</td>
             <td class="num">${conCurso(m.vision, m.vision_curso)}</td>` : ''}<td class="num">${m.con_ficha}</td>
             <td class="num">${num(m.ha_sig, 1)}</td><td class="num">${m.rojo ? `<span class="semaforo s-rojo" title="Incompletos">${m.rojo}</span> ` : ''}${m.amarillo ? `<span class="semaforo s-amarillo" title="Por revisar">${m.amarillo}</span>` : ''}${!m.rojo && !m.amarillo ? '—' : ''}</td></tr>`).join('')}
           </tbody></table>` : '<p class="sin-datos">Sin datos.</p>'}</section>
-      <section class="tarjeta"><div class="tarjeta-cab"><h2>Por técnico</h2></div>
+      <section class="tarjeta"><div class="tarjeta-cab"><h2>Por técnico</h2><small class="sin-datos">Pase el mouse por un técnico para ver su gráfico de avance</small></div>
         ${d.tecnicos.length ? `<table class="tabla tb-tabla"><thead><tr><th>Técnico</th><th class="num">Predios</th><th class="num">Caracterizados</th>
           <th class="num">Delimitados</th>${conSonada ? '<th class="num">Finca soñada</th><th class="num">Visión</th>' : ''}<th class="num">Con ficha</th><th class="num">Por corregir</th></tr></thead><tbody>
-          ${d.tecnicos.map((x) => `<tr><td>${esc(x.tecnico)}</td><td class="num">${x.predios}</td><td class="num">${x.caracterizados}</td>
+          ${d.tecnicos.map((x) => `<tr class="tb-fila-radar" data-tip="${esc(radarMunicipio(x, d.tecnicos, conSonada, 'Promedio de los técnicos'))}"><td>${esc(x.tecnico)}</td><td class="num">${x.predios}</td><td class="num">${x.caracterizados}</td>
             <td class="num">${x.delimitados}</td>${conSonada ? `<td class="num">${x.finca_sonada ?? '—'}</td><td class="num">${x.vision ?? '—'}</td>` : ''}<td class="num">${x.con_ficha}</td><td class="num">${x.por_corregir || '—'}</td></tr>`).join('')}
           </tbody></table>` : '<p class="sin-datos">Sin datos.</p>'}</section>
       ${esAdmin() ? `<section class="tarjeta" id="tbUso"><div class="tarjeta-cab"><h2>Uso del tablero y las alertas</h2>
@@ -6306,6 +6306,41 @@
       if (x + tip.offsetWidth > el.clientWidth + el.scrollLeft - 8) x -= tip.offsetWidth + 28;
       tip.style.left = x + 'px'; tip.style.top = y + 'px';
     });
+  }
+
+  // Gráfico de telaraña del avance de un municipio (en % de sus predios), con el promedio de su departamento
+  function radarMunicipio(m, todos, conSonada, ref) {
+    const ejes = [['caracterizados', 'Caracterizados'], ['delimitados', 'Delimitados']]
+      .concat(conSonada ? [['finca_sonada', 'Finca soñada'], ['vision', 'Visión']] : [])
+      .concat([['con_ficha', 'Con ficha']]);
+    const pct = (x, k) => (x.predios ? Math.min(100, (Number(x[k]) || 0) / x.predios * 100) : 0);
+    const pares = ref ? todos : todos.filter((x) => x.departamento === m.departamento);
+    const nom = ref ? m.tecnico : m.municipio, nomProm = ref || ('Promedio ' + m.departamento);
+    const prom = ejes.map(([k]) => pares.reduce((a, x) => a + pct(x, k), 0) / (pares.length || 1));
+    const val = ejes.map(([k]) => pct(m, k));
+    const W = 290, H = 200, cx = W / 2, cy = 104, R = 66, n = ejes.length;
+    const pto = (i, v) => {
+      const a = -Math.PI / 2 + i * 2 * Math.PI / n;
+      return [cx + Math.cos(a) * R * v / 100, cy + Math.sin(a) * R * v / 100];
+    };
+    const poli = (vs) => vs.map((v, i) => pto(i, v).map((c) => c.toFixed(1)).join(',')).join(' ');
+    const anillos = [25, 50, 75, 100].map((v) => `<polygon points="${poli(ejes.map(() => v))}" fill="none" stroke="rgba(255,255,255,${v === 100 ? .45 : .18})"/>`).join('');
+    const radios = ejes.map((_, i) => { const [x, y] = pto(i, 100); return `<line x1="${cx}" y1="${cy}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" stroke="rgba(255,255,255,.18)"/>`; }).join('');
+    const etiq = ejes.map(([k, l], i) => {
+      const [x, y] = pto(i, 124);
+      const ancla = Math.abs(x - cx) < 8 ? 'middle' : x > cx ? 'start' : 'end';
+      return `<text x="${x.toFixed(1)}" y="${(y + 3).toFixed(1)}" text-anchor="${ancla}" font-size="10" fill="#e8f3ea">${l}</text>
+        <text x="${x.toFixed(1)}" y="${(y + 15).toFixed(1)}" text-anchor="${ancla}" font-size="10" font-weight="700" fill="#9be3b0">${Math.round(val[i])} %</text>`;
+    }).join('');
+    const puntos = val.map((v, i) => { const [x, y] = pto(i, v); return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="2.6" fill="#9be3b0"/>`; }).join('');
+    return `<b>${esc(nom)}</b> · avance de sus ${m.predios} predios
+      <svg class="radar" width="${W}" height="${H + 18}" viewBox="0 -6 ${W} ${H + 18}" role="img" aria-label="Avance de ${esc(nom)}">
+        ${anillos}${radios}
+        <polygon points="${poli(prom)}" fill="none" stroke="#f5d48a" stroke-width="1.4" stroke-dasharray="4 3"/>
+        <polygon points="${poli(val)}" fill="rgba(155,227,176,.35)" stroke="#9be3b0" stroke-width="2"/>
+        ${puntos}${etiq}
+      </svg>
+      <span class="radar-ley"><i style="background:#9be3b0"></i>${esc(nom)} <i class="raya"></i>${esc(nomProm)}</span>`;
   }
 
   function ocultarTip() { const tip = $('#tbTip'); if (tip) tip.hidden = true; }
