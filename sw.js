@@ -7,13 +7,13 @@
  *  - Imágenes del mapa en línea: se guardan las que se ven, para tener fondo sin señal.
  *  - Supabase (datos y planchas): no pasa por aquí.
  */
-const VERSION = 'sip-20261214a';
+const VERSION = 'sip-20261215a';
 const APP = VERSION + '-app';
 const LIBS = 'sip-libs-1';
 const TESELAS = 'sip-teselas-1';
 const MAX_TESELAS = 4000;
 
-const PROPIOS = ['./', 'index.html', 'css/estilos.css', 'js/config.js', 'js/datos-demo.js', 'js/api.js', 'js/ficha.js',
+const PROPIOS = ['./', 'index.html', 'css/estilos.css', 'js/config.js', 'js/datos-demo.js', 'js/api.js', 'js/gpkg.js', 'js/ficha.js',
   'js/mapas.js', 'js/app.js', 'js/preguntas.js', 'js/visita1-campos.js', 'img/logo-cbs.png', 'img/logo-cbs-horizontal.png', 'img/logos-socios-zap.png', 'img/logo-zap-blanco.png', 'img/icono-192.png', 'manifest.webmanifest'];
 const EXTERNOS = [
   'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css',

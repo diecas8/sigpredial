@@ -282,6 +282,18 @@
       // Registro de uso: quién abre alertas y tablero (sql/86). Si falla, no interrumpe nada.
       async registrarUso(seccion) { try { await sb.rpc('registrar_uso', { p_seccion: seccion }); } catch (e) { /* sin registro */ } },
       async resumenUso() { return ok(await sb.rpc('resumen_uso')); },
+      // Paquete SIG (sql/89) y ediciones de Kobo (sql/88, función kobo-ediciones)
+      async paqueteSig(codDpto) { return ok(await sb.rpc('paquete_sig', { p_dpto: codDpto || null })); },
+      async edicionesKobo(limite) { return ok(await sb.rpc('ediciones_kobo', { p_limite: limite || 100 })); },
+      async traerEdicionesKobo() {
+        const { data, error } = await sb.functions.invoke('kobo-ediciones', { body: {} });
+        if (error) {
+          let msg = error.message;
+          try { const j = await error.context.json(); if (j && j.error) msg = j.error; } catch (e) { /* sin detalle */ }
+          throw new Error(msg);
+        }
+        return data;
+      },
       // Determinantes y zonificación ambiental de todos los predios que el usuario ve (sql/71)
       async determinantesResumen(codDpto) { return ok(await sb.rpc('determinantes_resumen', { p_dpto: codDpto || null })); },
       // Respaldo (solo administrador): una tabla completa, de a 1000 filas
@@ -1445,6 +1457,9 @@
       async alertasDatos() { return espera({ generado: new Date().toISOString(), reglas: [], alertas: [] }); },
       async registrarUso() { return espera(); },
       async resumenUso() { return espera([]); },
+      async paqueteSig() { throw new Error('El paquete SIG no está disponible en el portal de prueba.'); },
+      async edicionesKobo() { return espera([]); },
+      async traerEdicionesKobo() { throw new Error('No disponible en el portal de prueba.'); },
       async determinantesResumen() { return espera([]); },
       async respaldoTabla() { return espera([]); },
       async guardarMeta(codDpto, predios, hectareas) {
