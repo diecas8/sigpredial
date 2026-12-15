@@ -6042,6 +6042,7 @@
           <button class="btn btn-borde btn-peq" data-tb="imprimir">🖨 Imprimir o PDF</button>
           <button class="btn btn-borde btn-peq" data-tb="determinantes" title="Hectáreas y % de cada determinante y de la zonificación ambiental en cada predio">📥 Determinantes y zonificación</button>
           ${esAdmin() && !api.demo ? '<button class="btn btn-borde btn-peq" data-tb="tablas" title="Tablas limpias, sin datos personales">⬇ Tablas</button>' : ''}
+          ${(esAdmin() || veSeguimiento()) && !api.demo ? '<button class="btn btn-borde btn-peq" data-tb="paquete-sig" title="GeoPackage con predios, veredas ZAP, traslapes, GPS de la Visita 1 y punto del Humboldt, para ArcGIS Pro o QGIS (sin datos personales)">🗺 Paquete SIG</button>' : ''}
           ${esAdmin() ? '<button class="btn btn-borde btn-peq" data-tb="respaldo" title="Copia completa de lo recolectado (con datos personales): guárdela en un lugar seguro">💾 Respaldo</button>' : ''}</div>
       </div>
       <div class="kpis">
@@ -6088,11 +6089,125 @@
       ${esAdmin() ? `<section class="tarjeta" id="tbUso"><div class="tarjeta-cab"><h2>Uso del tablero y las alertas</h2>
         <small class="sin-datos">Solo lo ve el administrador · se registra desde el 13 dic 2026</small></div>
         <p class="sin-datos">Cargando…</p></section>` : ''}
+      ${esAdmin() ? `<section class="tarjeta" id="tbKobo"><div class="tarjeta-cab"><h2>Ediciones de Kobo</h2>
+        <button class="btn btn-borde btn-peq" data-tb="traer-kobo" title="Busca en Kobo las encuestas que se editaron después de enviadas y las actualiza en Sigpredial">⟳ Traer ediciones de Kobo</button></div>
+        <p class="sin-datos">Kobo no reenvía las encuestas que se editan. Este botón las trae, las compara campo por campo y las vuelve a procesar.</p>
+        <div id="tbKoboLista"><p class="sin-datos">Cargando…</p></div></section>` : ''}
       <p class="tb-pie">Sigpredial ${VERSION} · Corporación Biocomercio Sostenible · Información con fines de gestión del proyecto.
         Datos personales protegidos (Ley 1581 de 2012).</p>
     </div>
     <div id="tbTip" class="tb-tip" hidden></div>`;
-    if (esAdmin()) cargarUso();
+    if (esAdmin()) { cargarUso(); cargarEdicionesKobo(); }
+  }
+
+  // ---------- Ediciones de Kobo (sql/88): lista y botón para traerlas
+  async function cargarEdicionesKobo() {
+    const el = $('#tbKoboLista');
+    if (!el) return;
+    const fecha = (f) => (f ? new Date(f).toLocaleString('es-CO', { dateStyle: 'medium', timeStyle: 'short' }) : '—');
+    const corto = (v) => { const t = v == null ? '—' : typeof v === 'object' ? JSON.stringify(v) : String(v); return t.length > 60 ? t.slice(0, 57) + '…' : t; };
+    try {
+      const filas = await api.edicionesKobo(100) || [];
+      el.innerHTML = filas.length ? `<table class="tabla tb-tabla"><thead><tr><th>Aplicada</th><th>Predio</th><th>Municipio</th>
+        <th>Técnico</th><th>Qué cambió</th><th>Resultado</th></tr></thead><tbody>
+        ${filas.map((f) => `<tr><td>${fecha(f.aplicada_en)}</td><td>${esc(f.cod_humboldt || '')} <small class="sin-datos">${esc(f.cod_predio || '')}</small></td>
+          <td>${esc(f.municipio || '')}</td><td>${esc(f.tecnico || '')}</td>
+          <td>${(f.campos || []).map((k) => `<span title="${esc('Antes: ' + corto(f.antes && f.antes[k]) + ' · Ahora: ' + corto(f.despues && f.despues[k]))}">${esc(k)}</span>`).join(', ') || '—'}</td>
+          <td>${/revisar/.test(f.resultado || '') ? '⚠ ' : ''}${esc(f.resultado || '')}</td></tr>`).join('')}
+        </tbody></table>` : '<p class="sin-datos">Todavía no se han traído ediciones.</p>';
+    } catch (e) { el.innerHTML = `<p class="aviso">No se pudo cargar: ${esc(e.message)}</p>`; }
+  }
+
+  async function traerEdicionesKobo(btn) {
+    const txt = btn.textContent;
+    btn.disabled = true; btn.textContent = '⏳ Consultando Kobo…';
+    try {
+      const r = await api.traerEdicionesKobo();
+      const partes = [`${r.encuestas} encuestas revisadas en ${r.formularios} formularios`, `${r.editadas} editadas en Kobo`,
+        `${r.aplicadas} actualizadas ahora`];
+      if (r.ya_aplicadas) partes.push(`${r.ya_aplicadas} ya estaban al día`);
+      if (r.sin_cambios) partes.push(`${r.sin_cambios} sin cambios en las respuestas`);
+      if (r.nuevas) partes.push(`${r.nuevas} que no habían llegado y entraron como nuevas`);
+      if (r.revisar) partes.push(`${r.revisar} para revisar a mano`);
+      aviso(partes.join(' · ') + (r.errores && r.errores.length ? ` · Errores: ${r.errores.join('; ')}` : ''), !!(r.errores && r.errores.length));
+      cargarEdicionesKobo();
+    } catch (e) { aviso('Ediciones de Kobo: ' + e.message, true); }
+    finally { btn.disabled = false; btn.textContent = txt; }
+  }
+
+  // ---------- Paquete SIG (sql/89): GeoPackage en Origen Nacional para ArcGIS Pro o QGIS
+  const CAPAS_PAQUETE = [
+    ['predios_delimitados', 'Predios_delimitados', 'MULTIPOLYGON', 'Predios delimitados en Sigpredial y su estado frente a las veredas ZAP'],
+    ['predios_sin_limite', 'Predios_sin_limite', 'POINT', 'Punto de los predios que aún no tienen límite'],
+    ['gps_visita1', 'GPS_Visita1', 'POINT', 'GPS tomado en la Visita 1 (Kobo); alerta si queda a más de 300 m del predio'],
+    ['punto_humboldt', 'Punto_inicial_Humboldt', 'POINT', 'Coordenada inicial del Instituto Humboldt'],
+    ['traslapes', 'Traslapes_veredas_ZAP', 'MULTIPOLYGON', 'Áreas de 1 ha o más que están en dos veredas ZAP'],
+    ['veredas_zap', 'Veredas_ZAP', 'MULTIPOLYGON', 'Veredas ZAP (Veredas_Focalizadas, Instituto Humboldt)'],
+    ['municipios', 'Municipios', 'MULTIPOLYGON', 'Límites municipales']];
+
+  function a9377Geom(g) {
+    const conv = (c) => (typeof c[0] === 'number' ? window.SIP_GEO.a9377(c[0], c[1]) : c.map(conv));
+    return g ? { type: g.type, coordinates: conv(g.coordinates) } : null;
+  }
+
+  function camposDe(features) {
+    const tipos = {};
+    for (const f of features) {
+      for (const [k, v] of Object.entries(f.properties || {})) {
+        if (v === null || v === undefined || v === '') { if (!(k in tipos)) tipos[k] = null; continue; }
+        const t = typeof v === 'number' ? (Number.isInteger(v) && tipos[k] !== 'REAL' ? 'INTEGER' : 'REAL') : 'TEXT';
+        tipos[k] = tipos[k] === 'TEXT' || t === 'TEXT' ? 'TEXT' : (tipos[k] === 'REAL' || t === 'REAL' ? 'REAL' : t);
+      }
+    }
+    return Object.entries(tipos).map(([k, t]) => [k, t || 'TEXT']);
+  }
+
+  async function descargarPaqueteSig(btn) {
+    const txt = btn.textContent;
+    btn.disabled = true;
+    try {
+      btn.textContent = '⏳ Calculando en la base…';
+      const d = await api.paqueteSig(T.dpto);
+      btn.textContent = '⏳ Límites municipales…';
+      const deps = T.dpto ? [T.dpto] : ['18', '50'];
+      const mun = [];
+      for (const dp of deps) {
+        const r = await fetch(`capas/${dp === '18' ? 'caqueta' : 'meta'}/municipios.geojson?v=${VERSION}`);
+        if (r.ok) (await r.json()).features.forEach((f) => mun.push({ type: 'Feature', geometry: f.geometry,
+          properties: { cod_mpio: f.properties.cod_mpio, municipio: f.properties.nombre } }));
+      }
+      d.municipios = { type: 'FeatureCollection', features: mun };
+      btn.textContent = '⏳ Armando el GeoPackage…';
+      const capas = CAPAS_PAQUETE.filter(([k]) => d[k] && d[k].features).map(([k, nombre, geom, desc]) => {
+        const features = d[k].features.map((f) => ({ geometry: a9377Geom(f.geometry), properties: f.properties }));
+        return { nombre, geom, descripcion: desc, campos: camposDe(features), features };
+      });
+      const gpkg = await window.SIP_GPKG.crear(capas, 9377);
+      const hoy = new Date().toISOString().slice(0, 10);
+      const zona = T.dpto === '18' ? '_Caqueta' : T.dpto === '50' ? '_Meta' : '';
+      const base = `Sigpredial_SIG${zona}_${hoy}`;
+      const zip = new window.JSZip();
+      zip.file(base + '.gpkg', gpkg);
+      for (const [, nombre] of CAPAS_PAQUETE) {
+        if (!capas.some((c) => c.nombre === nombre)) continue;
+        const r = await fetch(`descargas/arcgis/${nombre}.lyrx?v=${VERSION}`);
+        if (r.ok) zip.file(`simbologia_ArcGIS/${nombre}.lyrx`, await r.blob());
+      }
+      const resumen = capas.map((c) => `- ${c.nombre}: ${c.features.length} · ${c.descripcion}`).join('\n');
+      zip.file('LEEME.txt', `Paquete SIG de Sigpredial · ${new Date().toLocaleString('es-CO')}\n` +
+        `Sistema de referencia: MAGNA-SIRGAS 2018 / Origen Nacional (EPSG:9377). Sin datos personales.\n\nCapas del GeoPackage:\n${resumen}\n\n` +
+        `ArcGIS Pro: Mapa › Agregar datos › ${base}.gpkg (se abre como base de datos). Para los colores use la herramienta\n` +
+        `«Aplicar simbología de capa» con el archivo de la carpeta simbologia_ArcGIS que tiene el mismo nombre de la capa.\n` +
+        `QGIS: arrastre el .gpkg al mapa y escoja las capas.\n\n` +
+        `estado_zap en Predios_delimitados: Dentro (95 % o más dentro de las veredas ZAP), Parcial (menos del 95 %), Fuera (nada dentro).\n`);
+      const blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob); a.download = base + '.zip';
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+      aviso('Paquete SIG descargado: ' + capas.map((c) => `${c.nombre} (${c.features.length})`).join(', '));
+    } catch (e) { aviso('Paquete SIG: ' + e.message, true); }
+    finally { btn.disabled = false; btn.textContent = txt; }
   }
 
   // Quién ha abierto el tablero y las alertas (sql/86), solo administrador
@@ -6356,6 +6471,8 @@
       else if (a === 'tablas' && esAdmin()) descargarTablas(b);
       else if (a === 'respaldo' && esAdmin()) descargarRespaldo(b);
       else if (a === 'determinantes') descargarDeterminantes(b);
+      else if (a === 'paquete-sig' && (esAdmin() || veSeguimiento())) descargarPaqueteSig(b);
+      else if (a === 'traer-kobo' && esAdmin()) traerEdicionesKobo(b);
       else if (a === 'editar-metas') { T.editandoMetas = true; renderTablero(); }
       else if (a === 'cancelar-metas') { T.editandoMetas = false; renderTablero(); }
       else if (a === 'ver-pendiente') {

@@ -1,0 +1,148 @@
+{
+ "type": "CIMLayerDocument",
+ "version": "3.1.0",
+ "build": 41833,
+ "layers": [
+  "CIMPATH=map/punto_inicial_humboldt.json"
+ ],
+ "layerDefinitions": [
+  {
+   "type": "CIMFeatureLayer",
+   "name": "Punto inicial del Humboldt",
+   "uRI": "CIMPATH=map/punto_inicial_humboldt.json",
+   "expanded": true,
+   "layerType": "Operational",
+   "showLegends": true,
+   "visibility": true,
+   "displayCacheType": "Permanent",
+   "maxDisplayCacheAge": 5,
+   "showPopups": true,
+   "serviceLayerID": -1,
+   "refreshRate": -1,
+   "refreshRateUnit": "esriTimeUnitsSeconds",
+   "blendingMode": "Alpha",
+   "transparency": 0,
+   "autoGenerateFeatureTemplates": true,
+   "featureElevationExpression": "0",
+   "htmlPopupEnabled": true,
+   "selectable": true,
+   "featureCacheType": "Session",
+   "scaleSymbols": true,
+   "snappable": true,
+   "featureTable": {
+    "type": "CIMFeatureTable",
+    "displayField": "cod_humboldt",
+    "editable": true,
+    "dataConnection": {
+     "type": "CIMStandardDataConnection",
+     "workspaceConnectionString": "DATABASE=.\\Reunion_Humboldt_ZAP.gdb",
+     "workspaceFactory": "FileGDB",
+     "dataset": "Punto_inicial_Humboldt",
+     "datasetType": "esriDTFeatureClass"
+    },
+    "studyAreaSpatialRel": "esriSpatialRelUndefined",
+    "searchOrder": "esriSearchOrderSpatial"
+   },
+   "renderer": {
+    "type": "CIMSimpleRenderer",
+    "patch": "Default",
+    "symbol": {
+     "type": "CIMSymbolReference",
+     "symbol": {
+      "type": "CIMPointSymbol",
+      "haloSize": 1,
+      "scaleX": 1,
+      "angleAlignment": "Display",
+      "symbolLayers": [
+       {
+        "type": "CIMVectorMarker",
+        "enable": true,
+        "anchorPointUnits": "Relative",
+        "dominantSizeAxis3D": "Y",
+        "size": 8,
+        "billboardMode3D": "FaceNearPlane",
+        "frame": {
+         "xmin": -5,
+         "ymin": -5,
+         "xmax": 5,
+         "ymax": 5
+        },
+        "markerGraphics": [
+         {
+          "type": "CIMMarkerGraphic",
+          "geometry": {
+           "rings": [
+            [
+             [
+              0,
+              5
+             ],
+             [
+              5,
+              0
+             ],
+             [
+              0,
+              -5
+             ],
+             [
+              -5,
+              0
+             ],
+             [
+              0,
+              5
+             ]
+            ]
+           ]
+          },
+          "symbol": {
+           "type": "CIMPolygonSymbol",
+           "symbolLayers": [
+            {
+             "type": "CIMSolidStroke",
+             "enable": true,
+             "capStyle": "Round",
+             "joinStyle": "Round",
+             "lineStyle3D": "Strip",
+             "miterLimit": 10,
+             "width": 0.8,
+             "color": {
+              "type": "CIMRGBColor",
+              "values": [
+               255,
+               255,
+               255,
+               100
+              ]
+             }
+            },
+            {
+             "type": "CIMSolidFill",
+             "enable": true,
+             "color": {
+              "type": "CIMRGBColor",
+              "values": [
+               106,
+               61,
+               154,
+               100
+              ]
+             }
+            }
+           ]
+          }
+         }
+        ],
+        "scaleSymbolsProportionally": true,
+        "respectFrame": true
+       }
+      ]
+     }
+    }
+   },
+   "labelVisibility": false,
+   "labelClasses": []
+  }
+ ]
+}
