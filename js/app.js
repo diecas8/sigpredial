@@ -3525,7 +3525,9 @@
           suyas.map((k) => `<tr><td>${esc(k.dato_corregido)}</td><td>${esc(k.valor_actual || 'vacío')}</td><td>${esc(k.valor_nuevo)}</td>
             <td>${esc(ESTADO[k.estado] || k.estado)}${k.nota ? ' · «' + esc(k.nota) + '»' : ''}</td></tr>`).join('')}</tbody></table>
           ${esCoordinador() && suyas.some((k) => k.estado === 'pendiente') ? '<p class="sin-datos">Se aprueban desde «✅ Correcciones por aprobar», en el panel.</p>' : ''}` : ''}
+        ${d.punto_corregido ? `<p class="aviso">📌 GPS de la encuesta corregido por el administrador el ${esc(String(d.punto_corregido.fecha || '').slice(0, 10))}${d.punto_corregido.nota ? ' · «' + esc(d.punto_corregido.nota) + '»' : ''}. GPS original de Kobo: ${esc(valorV1([0, 0, 'geopoint'], d.punto_kobo_original) || 'sin dato')}.</p>` : ''}
         ${tablaVisita1(d)}
+        ${esAdmin() ? `<button class="btn btn-borde btn-peq" data-accion="gps-encuesta" data-id="${esc(c.id)}" title="Administrador: cuando la encuesta se llenó en otro sitio y no en el predio">📌 Corregir GPS de la encuesta</button>` : ''}
         ${borrar(c)}
       </div>`;
     }).join('');
@@ -4450,6 +4452,8 @@
       } catch (e) { aviso(e.message, true); }
     } else if (a === 'excel-visita1') {
       await descargarVisita1(btn, String(S.predio && S.predio.cod_mpio || '').slice(0, 2));
+    } else if (a === 'gps-encuesta' && esAdmin()) {
+      await corregirGpsEncuesta(btn);
     } else if (a === 'gps-celular' && esAdmin()) {
       await corregirPuntoConGps(btn);
     } else if (a === 'corr-aprobar') {
@@ -4821,6 +4825,47 @@
       contarCorrecciones();
     } catch (e) { aviso(e.message, true); }
     finally { btn.disabled = false; btn.textContent = txt; }
+  }
+
+  // Corrige el GPS que quedó en la encuesta de Kobo cuando se llenó por fuera del predio (sql/92)
+  async function corregirGpsEncuesta(btn) {
+    const p = S.predio;
+    const c = (S.carac || []).find((x) => x.id === btn.dataset.id);
+    if (!p || !c) return;
+    const txt = prompt(`Coordenada correcta del predio ${p.cod_predio}.\n` +
+      'Escríbala en grados (latitud, longitud), por ejemplo 1.2985, -75.7819\n' +
+      'o en Origen Nacional (Este, Norte), por ejemplo 4700123, 1689456', '');
+    if (txt === null) return;
+    const n = (txt.match(/-?\d+(?:[.,]\d+)?/g) || []).map((v) => Number(v.replace(',', '.')));
+    if (n.length !== 2) { aviso('Escriba dos números: latitud y longitud, o Este y Norte.', true); return; }
+    let x, y, srid;
+    if (Math.abs(n[0]) > 1000 && Math.abs(n[1]) > 1000) { [x, y, srid] = [n[0], n[1], 9377]; }
+    else {
+      let [lat, lon] = n;
+      if (Math.abs(lat) > 20 && Math.abs(lon) <= 20) [lat, lon] = [lon, lat];   // la escribieron al revés
+      if (lon > 0) lon = -lon;                                                     // olvidaron el signo
+      [x, y, srid] = [lon, lat, 4326];
+    }
+    const nota = prompt('Observación (opcional), por ejemplo «la encuesta se llenó en el casco urbano»:', '');
+    if (nota === null) return;
+    btn.disabled = true;
+    try {
+      const r = await api.corregirGpsEncuesta(c.id, x, y, srid, nota);
+      const m = (v) => (v == null ? '' : v >= 1000 ? num(v / 1000, 1) + ' km' : Math.round(v) + ' m');
+      const CORR = { actualizada: ' La corrección de punto pendiente quedó con la coordenada nueva.',
+        creada: ' Quedó una corrección de punto pendiente para aprobar.',
+        cerrada: ' La corrección de punto pendiente se cerró: la coordenada nueva queda cerca del punto del predio.',
+        ya_aprobada: ' Ojo: la corrección de punto de esta encuesta ya estaba aprobada; el punto del predio no cambió.',
+        ya_rechazada: '', ya_reemplazada: '', ninguna: '' };
+      aviso(`GPS de la encuesta corregido: ${num(r.lat, 6)}, ${num(r.lon, 6)}.` +
+        (r.dist_limite_m != null ? (r.dist_limite_m === 0 ? ' Queda dentro del límite del predio.' : ' Queda a ' + m(r.dist_limite_m) + ' del límite.')
+          : r.dist_punto_m != null ? ' Queda a ' + m(r.dist_punto_m) + ' del punto del predio.' : '') +
+        (CORR[r.correccion] || '') + (r.gps_visita_actualizado ? '' : ' (Hay una encuesta más reciente: el GPS de la visita del predio no cambió.)'),
+        r.correccion === 'ya_aprobada' ? 'alerta' : false);
+      await recargarPredio(p.id);
+      contarCorrecciones();
+    } catch (e) { aviso(e.message, true); }
+    finally { btn.disabled = false; }
   }
 
   async function contarCorrecciones() {
