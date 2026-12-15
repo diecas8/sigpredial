@@ -288,6 +288,10 @@
         return ok(await sb.rpc('corregir_punto_gps', { p_predio: predioId, p_lat: lat, p_lon: lon,
           p_precision: precision == null ? null : Math.round(precision * 10) / 10, p_nota: nota || null }));
       },
+      // GPS de la encuesta de Kobo corregido por el administrador (sql/92)
+      async corregirGpsEncuesta(caracId, x, y, srid, nota) {
+        return ok(await sb.rpc('corregir_gps_encuesta', { p_carac: caracId, p_x: x, p_y: y, p_srid: srid || 4326, p_nota: nota || null }));
+      },
       async paqueteSig(codDpto) { return ok(await sb.rpc('paquete_sig', { p_dpto: codDpto || null })); },
       async edicionesKobo(limite) { return ok(await sb.rpc('ediciones_kobo', { p_limite: limite || 100 })); },
       async traerEdicionesKobo() {
@@ -1463,6 +1467,7 @@
       async registrarUso() { return espera(); },
       async resumenUso() { return espera([]); },
       async corregirPuntoGps() { return espera({ resultado: 'pendiente', distancia_m: 0 }); },
+      async corregirGpsEncuesta(id, x, y, srid) { return espera({ cod_predio: 'demo', lat: srid === 4326 ? y : 1.5, lon: srid === 4326 ? x : -75.6, dist_punto_m: 120, correccion: 'cerrada', gps_visita_actualizado: true }); },
       async paqueteSig() { throw new Error('El paquete SIG no está disponible en el portal de prueba.'); },
       async edicionesKobo() { return espera([]); },
       async traerEdicionesKobo() { throw new Error('No disponible en el portal de prueba.'); },
