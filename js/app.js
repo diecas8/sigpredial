@@ -2999,6 +2999,7 @@
                ${puede ? '<button class="btn btn-borde btn-peq" data-accion="editar-forma" data-tipo="predio">Editar límite</button>' : ''}
                ${puede ? '<button class="btn btn-borde btn-peq" data-accion="quitar-limite" title="Borra el límite y lo dibujado; el predio y su punto GPS se conservan">Quitar límite</button>' : ''}`
             : (puede ? '<button class="btn btn-acento btn-peq" data-accion="dibujar" data-tipo="predio">Dibujar límite en el mapa</button>' : '')}
+          ${puede && !rolConsulta() ? '<button class="btn btn-borde btn-peq" data-accion="gps-celular" title="Estando en la finca: toma la ubicación del celular y la envía como corrección del punto">📍 Corregir punto con mi GPS</button>' : ''}
         </div></div>
         ${p.geojson && (p.delimitado_por || p.delimitado_en) ? `<p class="delimitado">✏️ Delimitado${p.delimitado_por ? ' por <b>' + esc(p.delimitado_por) + '</b>' : ''}${p.delimitado_en
           ? ' el ' + esc(new Date(p.delimitado_en).toLocaleDateString('es-CO', { day: 'numeric', month: 'short', year: 'numeric' })) : ''}</p>` : ''}
@@ -4449,6 +4450,8 @@
       } catch (e) { aviso(e.message, true); }
     } else if (a === 'excel-visita1') {
       await descargarVisita1(btn, String(S.predio && S.predio.cod_mpio || '').slice(0, 2));
+    } else if (a === 'gps-celular') {
+      await corregirPuntoConGps(btn);
     } else if (a === 'corr-aprobar') {
       await revisarCorrecciones([btn.dataset.id], true);
     } else if (a === 'corr-rechazar') {
@@ -4776,6 +4779,50 @@
 
   // ---------- Correcciones de campo (Visita 1) que aprueba el coordinador
   let capaCorr = null;
+  // ---------- Corregir el punto con el GPS del celular (sql/90)
+  // Toma la ubicación por unos segundos y se queda con la lectura más precisa.
+  function mejorUbicacion(ms = 20000) {
+    return new Promise((ok, mal) => {
+      let mejor = null;
+      const fin = () => { navigator.geolocation.clearWatch(id); clearTimeout(t); mejor ? ok(mejor) : mal(new Error('No fue posible obtener la ubicación. Revise que el GPS esté encendido y que el navegador tenga permiso.')); };
+      const id = navigator.geolocation.watchPosition((p) => {
+        if (!mejor || p.coords.accuracy < mejor.coords.accuracy) mejor = p;
+        if (mejor.coords.accuracy <= 5) fin();
+      }, (e) => { if (e.code === 1) { navigator.geolocation.clearWatch(id); clearTimeout(t); mal(new Error('El navegador no tiene permiso para usar la ubicación.')); } },
+      { enableHighAccuracy: true, maximumAge: 0, timeout: ms });
+      const t = setTimeout(fin, ms);
+    });
+  }
+
+  async function corregirPuntoConGps(btn) {
+    const p = S.predio;
+    if (!p) return;
+    if (!navigator.geolocation) { aviso('Este equipo no tiene GPS disponible en el navegador.', true); return; }
+    const conLimite = !!p.geojson;
+    if (!confirm(conLimite
+      ? `${p.cod_predio} ya tiene límite, así que el punto del predio lo define el límite. Se guardará solo como GPS de la visita. ¿Continuar?`
+      : `Use este botón estando en la finca de ${p.cod_predio}. El celular tomará su ubicación unos segundos y se enviará como corrección del punto, para que la coordinación la apruebe. ¿Continuar?`)) return;
+    const txt = btn.textContent;
+    btn.disabled = true; btn.textContent = '⏳ Tomando la ubicación… quédese quieto';
+    try {
+      const pos = await mejorUbicacion();
+      const { latitude: lat, longitude: lon, accuracy: acc } = pos.coords;
+      if (acc > 50 && !confirm(`La precisión es baja (±${Math.round(acc)} m). Lo ideal es menos de 15 m: salga a un sitio despejado y vuelva a intentar. ¿Guardar de todas formas?`)) return;
+      const nota = prompt(`Ubicación tomada: ${num(lat, 6)}, ${num(lon, 6)} (±${Math.round(acc)} m).\nObservación (opcional), por ejemplo por qué se corrige el punto:`, '');
+      if (nota === null) return;
+      const r = await api.corregirPuntoGps(p.id, lat, lon, acc, nota);
+      const m = (v) => (v == null ? '' : v >= 1000 ? num(v / 1000, 1) + ' km' : Math.round(v) + ' m');
+      if (r.resultado === 'con_limite') {
+        aviso(`GPS de la visita guardado. ${r.dist_limite_m === 0 ? 'Queda dentro del límite del predio.' : 'Queda a ' + m(r.dist_limite_m) + ' del límite del predio.'}`, r.dist_limite_m > 300);
+      } else {
+        aviso(`Corrección enviada${r.distancia_m != null ? ': el punto nuevo está a ' + m(r.distancia_m) + ' del actual' : ''}. Queda pendiente de aprobación por la coordinación.`);
+      }
+      await recargarPredio(p.id);
+      contarCorrecciones();
+    } catch (e) { aviso(e.message, true); }
+    finally { btn.disabled = false; btn.textContent = txt; }
+  }
+
   async function contarCorrecciones() {
     const b = $('#btnCorrecciones');
     if (!b) return;
@@ -6042,7 +6089,7 @@
           <button class="btn btn-borde btn-peq" data-tb="imprimir">🖨 Imprimir o PDF</button>
           <button class="btn btn-borde btn-peq" data-tb="determinantes" title="Hectáreas y % de cada determinante y de la zonificación ambiental en cada predio">📥 Determinantes y zonificación</button>
           ${esAdmin() && !api.demo ? '<button class="btn btn-borde btn-peq" data-tb="tablas" title="Tablas limpias, sin datos personales">⬇ Tablas</button>' : ''}
-          ${(esAdmin() || veSeguimiento()) && !api.demo ? '<button class="btn btn-borde btn-peq" data-tb="paquete-sig" title="GeoPackage con predios, veredas ZAP, traslapes, GPS de la Visita 1 y punto del Humboldt, para ArcGIS Pro o QGIS (sin datos personales)">🗺 Paquete SIG</button>' : ''}
+          ${esAdmin() && !api.demo ? '<button class="btn btn-borde btn-peq" data-tb="paquete-sig" title="GeoPackage con predios, veredas ZAP, traslapes, GPS de la Visita 1 y punto del Humboldt, para ArcGIS Pro o QGIS (sin datos personales)">🗺 Paquete SIG</button>' : ''}
           ${esAdmin() ? '<button class="btn btn-borde btn-peq" data-tb="respaldo" title="Copia completa de lo recolectado (con datos personales): guárdela en un lugar seguro">💾 Respaldo</button>' : ''}</div>
       </div>
       <div class="kpis">
@@ -6471,7 +6518,7 @@
       else if (a === 'tablas' && esAdmin()) descargarTablas(b);
       else if (a === 'respaldo' && esAdmin()) descargarRespaldo(b);
       else if (a === 'determinantes') descargarDeterminantes(b);
-      else if (a === 'paquete-sig' && (esAdmin() || veSeguimiento())) descargarPaqueteSig(b);
+      else if (a === 'paquete-sig' && esAdmin()) descargarPaqueteSig(b);
       else if (a === 'traer-kobo' && esAdmin()) traerEdicionesKobo(b);
       else if (a === 'editar-metas') { T.editandoMetas = true; renderTablero(); }
       else if (a === 'cancelar-metas') { T.editandoMetas = false; renderTablero(); }

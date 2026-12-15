@@ -283,6 +283,11 @@
       async registrarUso(seccion) { try { await sb.rpc('registrar_uso', { p_seccion: seccion }); } catch (e) { /* sin registro */ } },
       async resumenUso() { return ok(await sb.rpc('resumen_uso')); },
       // Paquete SIG (sql/89) y ediciones de Kobo (sql/88, función kobo-ediciones)
+      // Corrección del punto con el GPS del celular, desde el portal (sql/90)
+      async corregirPuntoGps(predioId, lat, lon, precision, nota) {
+        return ok(await sb.rpc('corregir_punto_gps', { p_predio: predioId, p_lat: lat, p_lon: lon,
+          p_precision: precision == null ? null : Math.round(precision * 10) / 10, p_nota: nota || null }));
+      },
       async paqueteSig(codDpto) { return ok(await sb.rpc('paquete_sig', { p_dpto: codDpto || null })); },
       async edicionesKobo(limite) { return ok(await sb.rpc('ediciones_kobo', { p_limite: limite || 100 })); },
       async traerEdicionesKobo() {
@@ -1457,6 +1462,7 @@
       async alertasDatos() { return espera({ generado: new Date().toISOString(), reglas: [], alertas: [] }); },
       async registrarUso() { return espera(); },
       async resumenUso() { return espera([]); },
+      async corregirPuntoGps() { return espera({ resultado: 'pendiente', distancia_m: 0 }); },
       async paqueteSig() { throw new Error('El paquete SIG no está disponible en el portal de prueba.'); },
       async edicionesKobo() { return espera([]); },
       async traerEdicionesKobo() { throw new Error('No disponible en el portal de prueba.'); },
