@@ -2999,7 +2999,7 @@
                ${puede ? '<button class="btn btn-borde btn-peq" data-accion="editar-forma" data-tipo="predio">Editar límite</button>' : ''}
                ${puede ? '<button class="btn btn-borde btn-peq" data-accion="quitar-limite" title="Borra el límite y lo dibujado; el predio y su punto GPS se conservan">Quitar límite</button>' : ''}`
             : (puede ? '<button class="btn btn-acento btn-peq" data-accion="dibujar" data-tipo="predio">Dibujar límite en el mapa</button>' : '')}
-          ${puede && !rolConsulta() ? '<button class="btn btn-borde btn-peq" data-accion="gps-celular" title="Estando en la finca: toma la ubicación del celular y la envía como corrección del punto">📍 Corregir punto con mi GPS</button>' : ''}
+          ${puede && esAdmin() ? '<button class="btn btn-borde btn-peq" data-accion="gps-celular" title="Estando en la finca: toma la ubicación del celular y la envía como corrección del punto">📍 Corregir punto con mi GPS</button>' : ''}
         </div></div>
         ${p.geojson && (p.delimitado_por || p.delimitado_en) ? `<p class="delimitado">✏️ Delimitado${p.delimitado_por ? ' por <b>' + esc(p.delimitado_por) + '</b>' : ''}${p.delimitado_en
           ? ' el ' + esc(new Date(p.delimitado_en).toLocaleDateString('es-CO', { day: 'numeric', month: 'short', year: 'numeric' })) : ''}</p>` : ''}
@@ -4450,7 +4450,7 @@
       } catch (e) { aviso(e.message, true); }
     } else if (a === 'excel-visita1') {
       await descargarVisita1(btn, String(S.predio && S.predio.cod_mpio || '').slice(0, 2));
-    } else if (a === 'gps-celular') {
+    } else if (a === 'gps-celular' && esAdmin()) {
       await corregirPuntoConGps(btn);
     } else if (a === 'corr-aprobar') {
       await revisarCorrecciones([btn.dataset.id], true);
