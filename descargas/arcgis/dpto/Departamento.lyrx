@@ -1,0 +1,80 @@
+{
+ "type": "CIMLayerDocument",
+ "version": "3.1.0",
+ "build": 41833,
+ "layers": [
+  "CIMPATH=map/departamento.json"
+ ],
+ "layerDefinitions": [
+  {
+   "type": "CIMFeatureLayer",
+   "name": "Departamento",
+   "uRI": "CIMPATH=map/departamento.json",
+   "expanded": true,
+   "layerType": "Operational",
+   "showLegends": true,
+   "visibility": true,
+   "displayCacheType": "Permanent",
+   "maxDisplayCacheAge": 5,
+   "showPopups": true,
+   "serviceLayerID": -1,
+   "refreshRate": -1,
+   "refreshRateUnit": "esriTimeUnitsSeconds",
+   "blendingMode": "Alpha",
+   "transparency": 0,
+   "autoGenerateFeatureTemplates": true,
+   "featureElevationExpression": "0",
+   "htmlPopupEnabled": true,
+   "selectable": true,
+   "featureCacheType": "Session",
+   "scaleSymbols": true,
+   "snappable": true,
+   "featureTable": {
+    "type": "CIMFeatureTable",
+    "displayField": "departamento",
+    "editable": true,
+    "dataConnection": {
+     "type": "CIMStandardDataConnection",
+     "workspaceConnectionString": "DATABASE=.\\Reunion_Humboldt_ZAP.gdb",
+     "workspaceFactory": "FileGDB",
+     "dataset": "Departamento",
+     "datasetType": "esriDTFeatureClass"
+    },
+    "studyAreaSpatialRel": "esriSpatialRelUndefined",
+    "searchOrder": "esriSearchOrderSpatial"
+   },
+   "renderer": {
+    "type": "CIMSimpleRenderer",
+    "patch": "Default",
+    "symbol": {
+     "type": "CIMSymbolReference",
+     "symbol": {
+      "type": "CIMPolygonSymbol",
+      "symbolLayers": [
+       {
+        "type": "CIMSolidStroke",
+        "enable": true,
+        "capStyle": "Round",
+        "joinStyle": "Round",
+        "lineStyle3D": "Strip",
+        "miterLimit": 10,
+        "width": 2.5,
+        "color": {
+         "type": "CIMRGBColor",
+         "values": [
+          34,
+          34,
+          34,
+          100
+         ]
+        }
+       }
+      ]
+     }
+    }
+   },
+   "labelVisibility": false,
+   "labelClasses": []
+  }
+ ]
+}

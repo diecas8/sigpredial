@@ -293,6 +293,7 @@
         return ok(await sb.rpc('corregir_gps_encuesta', { p_carac: caracId, p_x: x, p_y: y, p_srid: srid || 4326, p_nota: nota || null }));
       },
       async paqueteSig(codDpto) { return ok(await sb.rpc('paquete_sig', { p_dpto: codDpto || null })); },
+      async paqueteSigDpto(codDpto) { return ok(await sb.rpc('paquete_sig_dpto', { p_dpto: codDpto })); },
       async edicionesKobo(limite) { return ok(await sb.rpc('ediciones_kobo', { p_limite: limite || 100 })); },
       async traerEdicionesKobo() {
         const { data, error } = await sb.functions.invoke('kobo-ediciones', { body: {} });
