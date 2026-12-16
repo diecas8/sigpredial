@@ -136,7 +136,10 @@ window.SIP_DEMO = (function () {
     ['Rotación de potreros', 'Producción sostenible', 'ha', GAN], ['Acueducto ganadero y bebederos', 'Producción sostenible', 'sistemas', GAN],
     ['Renovación de praderas con pastos mejorados', 'Producción sostenible', 'ha', GAN],
     ['Turismo de naturaleza y aviturismo', 'Diversificación', 'sistemas'], ['Pago por servicios ambientales', 'Conservación', 'ha'],
-    ['Mejoramiento de vivienda existente', 'Vivienda y saneamiento', 'viviendas']
+    ['Mejoramiento de vivienda existente', 'Vivienda y saneamiento', 'viviendas'],
+    ['Otra acción de conservación', 'Conservación', ''], ['Otra acción de restauración', 'Restauración', ''],
+    ['Otra acción de producción sostenible', 'Producción sostenible', ''], ['Otra acción de diversificación', 'Diversificación', ''],
+    ['Otra acción de vivienda y saneamiento', 'Vivienda y saneamiento', '']
   ].map(([nombre, tipo, unidad, cultivo_ids], i) => ({ id: i + 1, nombre, tipo, unidad, activo: true, cultivo_ids: cultivo_ids || [],
     corpo_ref: ({ 'Sistema silvopastoril': 'Ficha de cambio climático: sistemas silvopastoriles. DCSAC: permitido en las zonas de rehabilitar y recuperar.',
       'Cosecha de agua lluvia': 'Ficha de cambio climático: recolección, almacenamiento y distribución de agua lluvia.',

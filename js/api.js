@@ -161,7 +161,7 @@
   const CAMPOS_LOTE = ['predio_id','cultivo_id','variedad','fecha_siembra','area_declarada_ha','num_plantas',
     'dist_surcos_m','dist_plantas_m','trazado','sistema','sombrio','estado','observaciones',
     'escenario','zona_pps_id','cobertura_clc','cual_otro'];
-  const CAMPOS_ACCION = ['predio_id','accion_id','lote_id','elemento_linea_id','cantidad','unidad','plazo','prioridad','apoyos',
+  const CAMPOS_ACCION = ['predio_id','accion_id','accion_otra','lote_id','elemento_linea_id','cantidad','unidad','plazo','prioridad','apoyos',
     'responsable','estado','observaciones'];
   // Puntaje de selección (misma fórmula de la base: 35 % ambiental, 35 % territorio, 30 % mejora)
   const puntaje = (p) => [p.crit_ambiental, p.crit_territorio, p.crit_mejora].some((v) => v == null || v === '') ? null

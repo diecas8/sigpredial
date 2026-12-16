@@ -113,11 +113,12 @@
       hab_jac: 'Según lo verificado en la visita.'
     },
     accion: {
-      accion_id: 'Elija del catálogo lo que acordaron. Una acción por fila. Si eligió el lote, arriba salen las recomendadas para su cultivo.',
+      accion_id: 'Elija del catálogo lo que acordaron. Una acción por fila. Si eligió el lote, arriba salen las recomendadas para su cultivo. Si no está, elija «Otra acción…» del tipo que corresponda y escriba cuál.',
+      accion_otra: 'Escriba la acción tal como la acordaron con la familia, en pocas palabras.',
       lote_id: 'Primero el lote donde se hará (vacío si es para toda la finca): así la lista de acciones muestra arriba las de su cultivo.',
       elemento_linea_id: 'Para cercas, barreras, aislamientos o divisiones: la línea propuesta. Si deja la cantidad vacía, se usa su longitud.',
       cantidad: 'Cuánto: hectáreas, metros, árboles, colmenas… según la unidad.',
-      unidad: 'Se llena sola con la del catálogo.',
+      unidad: 'Se llena sola con la del catálogo. En «Otra acción» escríbala usted (m, ha, árboles…).',
       plazo: 'Como en la visión: corto, hasta 3 años; mediano, de 4 a 6; largo, de 7 a 10.',
       prioridad: '1 = lo primero que harían si llega el apoyo.',
       estado: '«Concertado» solo cuando la familia esté de acuerdo (visita 2).',
@@ -198,6 +199,9 @@
   const nomLote = (l) => (l.escenario === 'propuesto' ? 'P' : 'L') + String(l.num_lote).padStart(2, '0');
   // Lotes que puede usar una acción: primero los de la finca soñada, luego los actuales
   // Acciones del catálogo; las del sistema productivo (cultivo) del lote elegido van primero
+  // «Otra acción …» del catálogo + lo escrito → se muestra «Otra: lo escrito» (sql/93)
+  const esOtraAccion = (c) => /^otra acci/i.test(String((c && c.nombre) || ''));
+  const conOtra = (c, a) => (a && a.accion_otra && esOtraAccion(c) ? Object.assign({}, c, { nombre: 'Otra: ' + a.accion_otra }) : c);
   function opcionesAccion(loteId) {
     const lote = loteId ? S.lotesProp.concat(S.lotes).find((l) => String(l.id) === String(loteId)) : null;
     const cult = lote && lote.cultivo_id != null ? Number(lote.cultivo_id) : null;
@@ -316,6 +320,7 @@
         op: () => S.elementosProp.lineas.map((e) => [e.id, `${e.tipo}${e.nombre ? ' · ' + e.nombre : ''} (${num(e.longitud_m, 0)} m)`]) },
       { k: 'accion_id', l: 'Acción', t: 'select', req: true, n: true, ancho: 2, orden: TIPOS_ACCION,
         op: () => opcionesAccion(S.accion && S.accion.lote_id) },
+      { k: 'accion_otra', l: '¿Cuál acción?', otro: 'accion_id', ph: 'No está en la lista: escriba la acción que acordaron (ej.: siembra de guadua en la ronda)', ancho: 2 },
       { k: 'cantidad', l: 'Cantidad', t: 'number', step: '0.01' },
       { k: 'unidad', l: 'Unidad' },
       { k: 'plazo', l: 'Plazo', t: 'select', op: () => [['corto', 'Corto (hasta 3 años)'], ['mediano', 'Mediano (4 a 6 años)'], ['largo', 'Largo (7 a 10 años)']] },
@@ -2814,7 +2819,7 @@
   }
 
   // «Otro» en una lista: se pide escribir cuál es (sql/77)
-  const textoEsOtro = (t) => /^otro\b/i.test(String(t || '').trim());
+  const textoEsOtro = (t) => /^otr[oa]\b/i.test(String(t || '').trim());
   function esOtroEn(tipo, k, obj) {
     const padre = CAMPOS[tipo].find((x) => x.k === k);
     if (!padre || obj[k] == null || obj[k] === '') return false;
@@ -3844,13 +3849,13 @@
   function vistaPlan() {
     const p = S.predio;
     if (!p || !p.id) return '<div class="vacio"><p>Primero seleccione un predio.</p></div>';
-    const cat = (id) => (S.pps.acciones || []).find((a) => a.id === +id) || {};
+    const cat = (id, a) => conOtra((S.pps.acciones || []).find((x) => x.id === +id) || {}, a);
     const apoyo = (c) => ((S.pps.apoyos || []).find((a) => a.codigo === c) || {}).nombre || c;
     const lote = (id) => todosLotes().find((l) => l.id === id);
     const lista = S.plan.slice().sort((a, b) => (a.prioridad || 9) - (b.prioridad || 9)
-      || TIPOS_ACCION.indexOf(cat(a.accion_id).tipo) - TIPOS_ACCION.indexOf(cat(b.accion_id).tipo));
+      || TIPOS_ACCION.indexOf(cat(a.accion_id, a).tipo) - TIPOS_ACCION.indexOf(cat(b.accion_id).tipo));
     const conc = S.plan.filter((a) => a.estado === 'concertado').length;
-    const porTipo = TIPOS_ACCION.map((t) => [t, S.plan.filter((a) => cat(a.accion_id).tipo === t).length]);
+    const porTipo = TIPOS_ACCION.map((t) => [t, S.plan.filter((a) => cat(a.accion_id, a).tipo === t).length]);
     const nApoyos = new Set([].concat(...S.plan.map((a) => a.apoyos || []))).size;
     let html = `<div class="resumen">
         <div class="dato"><span>Acciones</span><b>${S.plan.length}</b></div>
@@ -3866,7 +3871,7 @@
       ${lista.length ? `<table class="tabla tabla-plan"><thead><tr>
           <th>Acción</th><th>Dónde</th><th class="num">Cantidad</th><th>Plazo</th><th class="num">Prior.</th>
         </tr></thead><tbody>${lista.map((a) => {
-          const c = cat(a.accion_id), l = lote(a.lote_id);
+          const c = cat(a.accion_id, a), l = lote(a.lote_id);
           const li = a.elemento_linea_id ? S.elementosProp.lineas.find((x) => x.id === a.elemento_linea_id) : null;
           const ap = (a.apoyos || []).map(apoyo).join(', ');
           return `<tr data-plan="${esc(a.id)}"${S.accion && S.accion.id === a.id ? ' class="activo"' : ''}>
@@ -3886,17 +3891,17 @@
     if (a) {
       const ed = S.editando === 'accion';
       html += `<div class="tarjeta">
-        <div class="tarjeta-cab"><h2>${a.id ? esc(cat(a.accion_id).nombre || 'Acción') : 'Nueva acción'}</h2>
+        <div class="tarjeta-cab"><h2>${a.id ? esc(cat(a.accion_id, a).nombre || 'Acción') : 'Nueva acción'}</h2>
           <div class="acciones">${botonesEdicion('accion', a)}
             ${a.id && !ed ? '<button class="btn btn-peligro btn-peq" data-accion="borrar-accion">Eliminar</button>' : ''}
           </div></div>
         ${htmlForm('accion', a, ed)}
-        ${ley2Predio(p).length && a.accion_id && cat(a.accion_id).res0083_estado
-          ? `<p class="nota nota-0083">${chip0083(cat(a.accion_id))}<br>${esc(cat(a.accion_id).res0083_nota || '')}</p>` : ''}
-        ${a.accion_id ? notaZonificacion(a, cat(a.accion_id)) : ''}
-        ${a.accion_id && !esMetaPredio(p) && cat(a.accion_id).corpo_ref ? `<p class="nota nota-corpo"><b>Respaldo de Corpoamazonia:</b> ${esc(cat(a.accion_id).corpo_ref)}</p>` : ''}
-        ${a.accion_id && esMetaPredio(p) ? (cat(a.accion_id).cormacarena_ref
-          ? `<p class="nota nota-corpo"><b>Orientación de Cormacarena (ZARP, Res. 1413 de 2024):</b> ${esc(cat(a.accion_id).cormacarena_ref)}</p>`
+        ${ley2Predio(p).length && a.accion_id && cat(a.accion_id, a).res0083_estado
+          ? `<p class="nota nota-0083">${chip0083(cat(a.accion_id, a))}<br>${esc(cat(a.accion_id, a).res0083_nota || '')}</p>` : ''}
+        ${a.accion_id ? notaZonificacion(a, cat(a.accion_id, a)) : ''}
+        ${a.accion_id && !esMetaPredio(p) && cat(a.accion_id, a).corpo_ref ? `<p class="nota nota-corpo"><b>Respaldo de Corpoamazonia:</b> ${esc(cat(a.accion_id, a).corpo_ref)}</p>` : ''}
+        ${a.accion_id && esMetaPredio(p) ? (cat(a.accion_id, a).cormacarena_ref
+          ? `<p class="nota nota-corpo"><b>Orientación de Cormacarena (ZARP, Res. 1413 de 2024):</b> ${esc(cat(a.accion_id, a).cormacarena_ref)}</p>`
           : '<p class="nota">Esta acción no está en las orientaciones de manejo de la ZARP de Cormacarena: si se hace en una zona del AMEM o del POMCA, conviene consultarla con Cormacarena.</p>') : ''}
         ${!S.lotesProp.length ? '<p class="nota">Aún no hay finca soñada: dibuje los lotes propuestos para ubicar las acciones.</p>' : ''}
       </div>`;
@@ -5430,7 +5435,7 @@
         X.utils.book_append_sheet(wb, ws, nombre);
       };
       const titulo = (t) => [[t], [`Predio ${p.cod_predio} · ${p.nombre || ''} · ${p.municipio || ''}, vereda ${p.vereda || '—'}`], []];
-      const cat = (id) => ((S.pps && S.pps.acciones) || []).find((a) => a.id === +id) || {};
+      const cat = (id, a) => conOtra(((S.pps && S.pps.acciones) || []).find((x) => x.id === +id) || {}, a);
       const apoyo = (c) => (((S.pps && S.pps.apoyos) || []).find((a) => a.codigo === c) || {}).nombre || c;
       const meta = esMetaPredio(p);
       const lotesH = S.lotes || [], lotesP = S.lotesProp || [];
@@ -5517,12 +5522,12 @@
 
       // 5. Plan de acción (detalle)
       const plan = (S.plan || []).slice().sort((a, b) => (a.prioridad || 9) - (b.prioridad || 9)
-        || TIPOS_ACCION.indexOf(cat(a.accion_id).tipo) - TIPOS_ACCION.indexOf(cat(b.accion_id).tipo));
+        || TIPOS_ACCION.indexOf(cat(a.accion_id, a).tipo) - TIPOS_ACCION.indexOf(cat(b.accion_id).tipo));
       const loteTodos = (id) => todosLotes().find((l) => l.id === id);
       const linea = (a) => { const li = a.elemento_linea_id ? (S.elementosProp.lineas || []).find((x) => x.id === a.elemento_linea_id) : null; return li ? `${li.tipo} ${num(li.longitud_m, 0)} m` : null; };
       const respaldo = (c) => meta ? (c.cormacarena_ref ? 'Cormacarena ZARP: ' + c.cormacarena_ref : null) : (c.corpo_ref ? 'Corpoamazonia: ' + c.corpo_ref : null);
       hoja('5. Plan de acción', titulo('5. Plan de acción').concat([['Prioridad', 'Tipo', 'Acción', 'Lote', 'Línea', 'Cantidad', 'Unidad', 'Plazo', 'Estado',
-        'Apoyos', 'Responsable', 'Observaciones', 'Respaldo de la corporación']], plan.map((a) => { const c = cat(a.accion_id), l = loteTodos(a.lote_id); return [
+        'Apoyos', 'Responsable', 'Observaciones', 'Respaldo de la corporación']], plan.map((a) => { const c = cat(a.accion_id, a), l = loteTodos(a.lote_id); return [
         a.prioridad || null, c.tipo || null, c.nombre || null, l ? nomLote(l) + (l.cultivo ? ' · ' + l.cultivo : '') : null, linea(a), n(a.cantidad, 2), a.unidad || null,
         PLAZO[a.plazo] || null, a.estado === 'concertado' ? 'Concertada' : 'Borrador', (a.apoyos || []).map(apoyo).join(', ') || null,
         a.responsable || null, a.observaciones || null, respaldo(c)]; })), 60);
@@ -5530,7 +5535,7 @@
       // Tabla 4. Principales acciones y medidas de manejo (agrupadas por acción)
       const porAcc = {};
       plan.forEach((a) => {
-        const c = cat(a.accion_id), k = (c.nombre || '—') + '|' + (a.unidad || '');
+        const c = cat(a.accion_id, a), k = (c.nombre || '—') + '|' + (a.unidad || '');
         const g = porAcc[k] = porAcc[k] || { c, unidad: a.unidad, cant: 0, hayCant: false, lotes: new Set(), plazos: new Set(), conc: 0, n: 0, prio: 9 };
         if (a.cantidad != null) { g.cant += Number(a.cantidad) || 0; g.hayCant = true; }
         const l = loteTodos(a.lote_id); if (l) g.lotes.add(nomLote(l));
@@ -5618,7 +5623,7 @@
       const zon = S.zonPredio === p.id ? (S.zonLotes || []) : [];
       const zarp = S.zarpPredio === p.id ? (S.zarp || []) : [];
       const vis = S.ppsPredio || {};
-      const cat = (id) => ((S.pps && S.pps.acciones) || []).find((a) => a.id === +id) || {};
+      const cat = (id, a) => conOtra(((S.pps && S.pps.acciones) || []).find((x) => x.id === +id) || {}, a);
       const apoyo = (c) => (((S.pps && S.pps.apoyos) || []).find((a) => a.codigo === c) || {}).nombre || c;
       const pr = S.productor || {};
       const productor = [pr.nombres, pr.apellidos].filter(Boolean).join(' ');
@@ -5895,7 +5900,7 @@
       const PLZ = { corto: 'CP (hasta 3 años)', mediano: 'MP (más de 3 y hasta 6 años)', largo: 'LP (más de 6 y hasta 10 años)' };
       const plan = (S.plan || []).slice().sort((a, b) => (a.prioridad || 9) - (b.prioridad || 9)
         || ['corto', 'mediano', 'largo'].indexOf(a.plazo) - ['corto', 'mediano', 'largo'].indexOf(b.plazo)
-        || TIPOS_ACCION.indexOf(cat(a.accion_id).tipo) - TIPOS_ACCION.indexOf(cat(b.accion_id).tipo));
+        || TIPOS_ACCION.indexOf(cat(a.accion_id, a).tipo) - TIPOS_ACCION.indexOf(cat(b.accion_id).tipo));
       const todosL = todosLotes();
       const lugar = (a) => {
         const l = todosL.find((x) => x.id === a.lote_id);
@@ -5911,7 +5916,7 @@
       hoja('Tabla 4 Plan de acción', [8, 30, 42, 34, 26, 36], encabezado('Tabla 4. Principales acciones y medidas de manejo',
         'Plazos: CP hasta 3 años; MP más de 3 y hasta 6; LP más de 6 y hasta 10. Las fuentes de apoyo son posibilidades de gestión, no recursos aprobados.')
         .concat([{ tipo: 'cab', c: ['Código', 'Zona / lugar', 'Acción y recomendación de manejo', 'Resultado esperado / cómo verificarlo', 'Plazo y responsable', 'Necesidades y posibles apoyos'] }],
-          plan.length ? plan.map((a, i) => { const c = cat(a.accion_id); return { c: [codigo(i), lugar(a),
+          plan.length ? plan.map((a, i) => { const c = cat(a.accion_id, a); return { c: [codigo(i), lugar(a),
             [c.nombre, a.observaciones].filter(Boolean).join('\n') + (a.estado === 'concertado' ? '' : '\n(acción en borrador, sin concertar)'),
             a.cantidad != null ? `${tx(a.cantidad)} ${a.unidad || ''} de ${String(c.nombre || '').toLowerCase()}\n${COMPLETAR('cómo verificarlo')}` : COMPLETAR('meta verificable: cantidad, área o condición'),
             [PLZ[a.plazo] || COMPLETAR('plazo'), a.responsable || COMPLETAR('responsable')].join('\n'),
@@ -5920,7 +5925,7 @@
       hoja('Tabla 5 Seguimiento', [8, 30, 34, 42, 46], encabezado('Tabla 5. Herramienta de seguimiento',
         'Indicador y forma de verificar sugeridos por el portal a partir de la cantidad y el tipo de cada acción: ajústelos para cada predio.')
         .concat([{ tipo: 'cab', c: ['Código', 'Zona / componente', 'Acción', 'Indicador (sugerido)', '¿Cómo verificar? (sugerido)'] }],
-          plan.length ? plan.map((a, i) => { const c = cat(a.accion_id); return { c: [codigo(i), lugar(a), c.nombre || null,
+          plan.length ? plan.map((a, i) => { const c = cat(a.accion_id, a); return { c: [codigo(i), lugar(a), c.nombre || null,
             a.cantidad != null ? `${a.unidad || 'Cantidad'} de ${String(c.nombre || '').toLowerCase()} establecidos (meta: ${tx(a.cantidad)} ${a.unidad || ''})` : COMPLETAR('indicador'),
             VERIF[c.tipo] || COMPLETAR('cómo verificar')] }; })
             : [{ c: ['—', COMPLETAR('sin plan de acción')] }]));
@@ -5928,7 +5933,7 @@
       hoja('Tabla 6 Para comenzar', [10, 8, 40, 46, 40], encabezado('Tabla 6. Acciones que la familia prioriza para comenzar',
         'El portal propone las 3 primeras por prioridad y plazo. Confirme con la familia y registre el primer paso concreto.')
         .concat([{ tipo: 'cab', c: ['Prioridad', 'Código', 'Acción', 'Primer paso acordado', 'Quién lo impulsará / cuándo'] }],
-          [0, 1, 2].map((i) => { const a = prim[i]; const c = a ? cat(a.accion_id) : {};
+          [0, 1, 2].map((i) => { const a = prim[i]; const c = a ? cat(a.accion_id, a) : {};
             return { c: [i + 1, a ? codigo(i) : null, a ? c.nombre : COMPLETAR(), COMPLETAR(), a ? [a.responsable || COMPLETAR('quién'), PLZ[a.plazo] ? PLZ[a.plazo].split(' ')[0] : '', COMPLETAR('cuándo')].filter(Boolean).join(' · ') : COMPLETAR()] }; })));
 
       // ---- Anexos
