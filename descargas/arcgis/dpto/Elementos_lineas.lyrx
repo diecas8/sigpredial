@@ -1,0 +1,356 @@
+{
+ "type": "CIMLayerDocument",
+ "version": "3.1.0",
+ "build": 41833,
+ "layers": [
+  "CIMPATH=map/elementos_lineas.json"
+ ],
+ "layerDefinitions": [
+  {
+   "type": "CIMFeatureLayer",
+   "name": "Elementos (líneas)",
+   "uRI": "CIMPATH=map/elementos_lineas.json",
+   "expanded": true,
+   "layerType": "Operational",
+   "showLegends": true,
+   "visibility": true,
+   "displayCacheType": "Permanent",
+   "maxDisplayCacheAge": 5,
+   "showPopups": true,
+   "serviceLayerID": -1,
+   "refreshRate": -1,
+   "refreshRateUnit": "esriTimeUnitsSeconds",
+   "blendingMode": "Alpha",
+   "transparency": 0,
+   "autoGenerateFeatureTemplates": true,
+   "featureElevationExpression": "0",
+   "htmlPopupEnabled": true,
+   "selectable": true,
+   "featureCacheType": "Session",
+   "scaleSymbols": true,
+   "snappable": true,
+   "featureTable": {
+    "type": "CIMFeatureTable",
+    "displayField": "tipo",
+    "editable": true,
+    "dataConnection": {
+     "type": "CIMStandardDataConnection",
+     "workspaceConnectionString": "DATABASE=.\\Reunion_Humboldt_ZAP.gdb",
+     "workspaceFactory": "FileGDB",
+     "dataset": "Elementos_lineas",
+     "datasetType": "esriDTFeatureClass"
+    },
+    "studyAreaSpatialRel": "esriSpatialRelUndefined",
+    "searchOrder": "esriSearchOrderSpatial"
+   },
+   "renderer": {
+    "type": "CIMUniqueValueRenderer",
+    "fields": [
+     "grupo"
+    ],
+    "useDefaultSymbol": false,
+    "polygonSymbolColorTarget": "Fill",
+    "groups": [
+     {
+      "type": "CIMUniqueValueGroup",
+      "heading": "Grupo",
+      "classes": [
+       {
+        "type": "CIMUniqueValueClass",
+        "label": "Hídrico",
+        "patch": "Default",
+        "symbol": {
+         "type": "CIMSymbolReference",
+         "symbol": {
+          "type": "CIMLineSymbol",
+          "symbolLayers": [
+           {
+            "type": "CIMSolidStroke",
+            "enable": true,
+            "capStyle": "Round",
+            "joinStyle": "Round",
+            "lineStyle3D": "Strip",
+            "miterLimit": 10,
+            "width": 1.6,
+            "color": {
+             "type": "CIMRGBColor",
+             "values": [
+              30,
+              136,
+              229,
+              100
+             ]
+            }
+           }
+          ]
+         }
+        },
+        "visible": true,
+        "values": [
+         {
+          "type": "CIMUniqueValue",
+          "fieldValues": [
+           "Hídrico"
+          ]
+         }
+        ]
+       },
+       {
+        "type": "CIMUniqueValueClass",
+        "label": "Vial",
+        "patch": "Default",
+        "symbol": {
+         "type": "CIMSymbolReference",
+         "symbol": {
+          "type": "CIMLineSymbol",
+          "symbolLayers": [
+           {
+            "type": "CIMSolidStroke",
+            "enable": true,
+            "capStyle": "Round",
+            "joinStyle": "Round",
+            "lineStyle3D": "Strip",
+            "miterLimit": 10,
+            "width": 1.6,
+            "color": {
+             "type": "CIMRGBColor",
+             "values": [
+              141,
+              85,
+              36,
+              100
+             ]
+            },
+            "effects": [
+             {
+              "type": "CIMGeometricEffectDashes",
+              "dashTemplate": [
+               6,
+               3
+              ],
+              "lineDashEnding": "NoConstraint"
+             }
+            ]
+           }
+          ]
+         }
+        },
+        "visible": true,
+        "values": [
+         {
+          "type": "CIMUniqueValue",
+          "fieldValues": [
+           "Vial"
+          ]
+         }
+        ]
+       },
+       {
+        "type": "CIMUniqueValueClass",
+        "label": "Infraestructura",
+        "patch": "Default",
+        "symbol": {
+         "type": "CIMSymbolReference",
+         "symbol": {
+          "type": "CIMLineSymbol",
+          "symbolLayers": [
+           {
+            "type": "CIMSolidStroke",
+            "enable": true,
+            "capStyle": "Round",
+            "joinStyle": "Round",
+            "lineStyle3D": "Strip",
+            "miterLimit": 10,
+            "width": 1.6,
+            "color": {
+             "type": "CIMRGBColor",
+             "values": [
+              55,
+              71,
+              79,
+              100
+             ]
+            }
+           }
+          ]
+         }
+        },
+        "visible": true,
+        "values": [
+         {
+          "type": "CIMUniqueValue",
+          "fieldValues": [
+           "Infraestructura"
+          ]
+         }
+        ]
+       },
+       {
+        "type": "CIMUniqueValueClass",
+        "label": "Paisaje (HMP)",
+        "patch": "Default",
+        "symbol": {
+         "type": "CIMSymbolReference",
+         "symbol": {
+          "type": "CIMLineSymbol",
+          "symbolLayers": [
+           {
+            "type": "CIMSolidStroke",
+            "enable": true,
+            "capStyle": "Round",
+            "joinStyle": "Round",
+            "lineStyle3D": "Strip",
+            "miterLimit": 10,
+            "width": 1.6,
+            "color": {
+             "type": "CIMRGBColor",
+             "values": [
+              46,
+              125,
+              50,
+              100
+             ]
+            }
+           }
+          ]
+         }
+        },
+        "visible": true,
+        "values": [
+         {
+          "type": "CIMUniqueValue",
+          "fieldValues": [
+           "Paisaje (HMP)"
+          ]
+         }
+        ]
+       },
+       {
+        "type": "CIMUniqueValueClass",
+        "label": "Riesgo",
+        "patch": "Default",
+        "symbol": {
+         "type": "CIMSymbolReference",
+         "symbol": {
+          "type": "CIMLineSymbol",
+          "symbolLayers": [
+           {
+            "type": "CIMSolidStroke",
+            "enable": true,
+            "capStyle": "Round",
+            "joinStyle": "Round",
+            "lineStyle3D": "Strip",
+            "miterLimit": 10,
+            "width": 1.6,
+            "color": {
+             "type": "CIMRGBColor",
+             "values": [
+              198,
+              40,
+              40,
+              100
+             ]
+            }
+           }
+          ]
+         }
+        },
+        "visible": true,
+        "values": [
+         {
+          "type": "CIMUniqueValue",
+          "fieldValues": [
+           "Riesgo"
+          ]
+         }
+        ]
+       },
+       {
+        "type": "CIMUniqueValueClass",
+        "label": "Conflicto de uso",
+        "patch": "Default",
+        "symbol": {
+         "type": "CIMSymbolReference",
+         "symbol": {
+          "type": "CIMLineSymbol",
+          "symbolLayers": [
+           {
+            "type": "CIMSolidStroke",
+            "enable": true,
+            "capStyle": "Round",
+            "joinStyle": "Round",
+            "lineStyle3D": "Strip",
+            "miterLimit": 10,
+            "width": 1.6,
+            "color": {
+             "type": "CIMRGBColor",
+             "values": [
+              239,
+              108,
+              0,
+              100
+             ]
+            }
+           }
+          ]
+         }
+        },
+        "visible": true,
+        "values": [
+         {
+          "type": "CIMUniqueValue",
+          "fieldValues": [
+           "Conflicto de uso"
+          ]
+         }
+        ]
+       },
+       {
+        "type": "CIMUniqueValueClass",
+        "label": "Otro",
+        "patch": "Default",
+        "symbol": {
+         "type": "CIMSymbolReference",
+         "symbol": {
+          "type": "CIMLineSymbol",
+          "symbolLayers": [
+           {
+            "type": "CIMSolidStroke",
+            "enable": true,
+            "capStyle": "Round",
+            "joinStyle": "Round",
+            "lineStyle3D": "Strip",
+            "miterLimit": 10,
+            "width": 1.6,
+            "color": {
+             "type": "CIMRGBColor",
+             "values": [
+              126,
+              87,
+              194,
+              100
+             ]
+            }
+           }
+          ]
+         }
+        },
+        "visible": true,
+        "values": [
+         {
+          "type": "CIMUniqueValue",
+          "fieldValues": [
+           "Otro"
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "labelVisibility": false,
+   "labelClasses": []
+  }
+ ]
+}

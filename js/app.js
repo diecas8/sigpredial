@@ -6139,7 +6139,7 @@
           <button class="btn btn-borde btn-peq" data-tb="imprimir">🖨 Imprimir o PDF</button>
           <button class="btn btn-borde btn-peq" data-tb="determinantes" title="Hectáreas y % de cada determinante y de la zonificación ambiental en cada predio">📥 Determinantes y zonificación</button>
           ${esAdmin() && !api.demo ? '<button class="btn btn-borde btn-peq" data-tb="tablas" title="Tablas limpias, sin datos personales">⬇ Tablas</button>' : ''}
-          ${esAdmin() && !api.demo ? '<button class="btn btn-borde btn-peq" data-tb="paquete-sig" title="GeoPackage con predios, veredas ZAP, traslapes, GPS de la Visita 1 y punto del Humboldt, para ArcGIS Pro o QGIS (sin datos personales)">🗺 Paquete SIG</button>' : ''}
+          ${esAdmin() && !api.demo ? '<button class="btn btn-borde btn-peq" data-tb="paquete-sig" title="Un GeoPackage por departamento: predios, usos del suelo, mapa futuro, elementos, municipios y departamento, para ArcGIS Pro o QGIS (sin datos personales)">🗺 Paquete SIG</button>' : ''}
           ${esAdmin() ? '<button class="btn btn-borde btn-peq" data-tb="respaldo" title="Copia completa de lo recolectado (con datos personales): guárdela en un lugar seguro">💾 Respaldo</button>' : ''}</div>
       </div>
       <div class="kpis">
@@ -6233,14 +6233,17 @@
   }
 
   // ---------- Paquete SIG (sql/89): GeoPackage en Origen Nacional para ArcGIS Pro o QGIS
+  // Paquete SIG por departamento (sql/94): [clave en la respuesta, capa, geometría, descripción]
   const CAPAS_PAQUETE = [
-    ['predios_delimitados', 'Predios_delimitados', 'MULTIPOLYGON', 'Predios delimitados en Sigpredial y su estado frente a las veredas ZAP'],
-    ['predios_sin_limite', 'Predios_sin_limite', 'POINT', 'Punto de los predios que aún no tienen límite'],
-    ['gps_visita1', 'GPS_Visita1', 'POINT', 'GPS tomado en la Visita 1 (Kobo); alerta si queda a más de 300 m del predio'],
-    ['punto_humboldt', 'Punto_inicial_Humboldt', 'POINT', 'Coordenada inicial del Instituto Humboldt'],
-    ['traslapes', 'Traslapes_veredas_ZAP', 'MULTIPOLYGON', 'Áreas de 1 ha o más que están en dos veredas ZAP'],
-    ['veredas_zap', 'Veredas_ZAP', 'MULTIPOLYGON', 'Veredas ZAP (Veredas_Focalizadas, Instituto Humboldt)'],
-    ['municipios', 'Municipios', 'MULTIPOLYGON', 'Límites municipales']];
+    ['predios', 'Predios', 'MULTIPOLYGON', 'Límite de los predios delimitados en Sigpredial'],
+    ['usos_suelo', 'Usos_suelo', 'MULTIPOLYGON', 'Lotes de hoy: uso o cobertura del suelo (mapa actual de la finca)'],
+    ['mapa_futuro', 'Mapa_futuro', 'MULTIPOLYGON', 'Lotes de la finca soñada con su zona PPS (mapa futuro)'],
+    ['elementos_lineas', 'Elementos_lineas', 'MULTILINESTRING', 'Elementos en línea (cauces, vías, cercas…), de hoy y de la finca soñada'],
+    ['elementos_puntos', 'Elementos_puntos', 'POINT', 'Elementos en punto (nacimientos, vivienda…), de hoy y de la finca soñada'],
+    ['elementos_areas', 'Elementos_areas', 'MULTIPOLYGON', 'Elementos en área, de hoy y de la finca soñada'],
+    ['municipios', 'Municipios', 'MULTIPOLYGON', 'Límites municipales'],
+    ['departamento', 'Departamento', 'MULTIPOLYGON', 'Límite del departamento']];
+  const CARPETA_DPTO = { 18: 'Caqueta', 50: 'Meta' };   // sin tilde, para nombres de archivo
 
   function a9377Geom(g) {
     const conv = (c) => (typeof c[0] === 'number' ? window.SIP_GEO.a9377(c[0], c[1]) : c.map(conv));
@@ -6263,46 +6266,52 @@
     const txt = btn.textContent;
     btn.disabled = true;
     try {
-      btn.textContent = '⏳ Calculando en la base…';
-      const d = await api.paqueteSig(T.dpto);
-      btn.textContent = '⏳ Límites municipales…';
-      const deps = T.dpto ? [T.dpto] : ['18', '50'];
-      const mun = [];
-      for (const dp of deps) {
-        const r = await fetch(`capas/${dp === '18' ? 'caqueta' : 'meta'}/municipios.geojson?v=${VERSION}`);
-        if (r.ok) (await r.json()).features.forEach((f) => mun.push({ type: 'Feature', geometry: f.geometry,
-          properties: { cod_mpio: f.properties.cod_mpio, municipio: f.properties.nombre } }));
-      }
-      d.municipios = { type: 'FeatureCollection', features: mun };
-      btn.textContent = '⏳ Armando el GeoPackage…';
-      const capas = CAPAS_PAQUETE.filter(([k]) => d[k] && d[k].features).map(([k, nombre, geom, desc]) => {
-        const features = d[k].features.map((f) => ({ geometry: a9377Geom(f.geometry), properties: f.properties }));
-        return { nombre, geom, descripcion: desc, campos: camposDe(features), features };
-      });
-      const gpkg = await window.SIP_GPKG.crear(capas, 9377);
       const hoy = new Date().toISOString().slice(0, 10);
-      const zona = T.dpto === '18' ? '_Caqueta' : T.dpto === '50' ? '_Meta' : '';
-      const base = `Sigpredial_SIG${zona}_${hoy}`;
+      const deps = T.dpto ? [T.dpto] : ['18', '50'];
       const zip = new window.JSZip();
-      zip.file(base + '.gpkg', gpkg);
-      for (const [, nombre] of CAPAS_PAQUETE) {
-        if (!capas.some((c) => c.nombre === nombre)) continue;
-        const r = await fetch(`descargas/arcgis/${nombre}.lyrx?v=${VERSION}`);
-        if (r.ok) zip.file(`simbologia_ArcGIS/${nombre}.lyrx`, await r.blob());
+      const resumenes = [];
+      for (const dp of deps) {
+        const dn = CARPETA_DPTO[dp], carpeta = dn + '/';
+        btn.textContent = `⏳ ${dn}: calculando en la base…`;
+        const d = await api.paqueteSigDpto(dp);
+        btn.textContent = `⏳ ${dn}: límites…`;
+        const leer = async (archivo) => {
+          const r = await fetch(`capas/${dp === '18' ? 'caqueta' : 'meta'}/${archivo}.geojson?v=${VERSION}`);
+          return r.ok ? (await r.json()).features : [];
+        };
+        d.municipios = { features: (await leer('municipios')).map((f) => ({ geometry: f.geometry,
+          properties: { cod_mpio: f.properties.cod_mpio, municipio: f.properties.nombre } })) };
+        d.departamento = { features: (await leer('departamento')).map((f) => ({ geometry: f.geometry, properties: f.properties })) };
+        btn.textContent = `⏳ ${dn}: armando el GeoPackage…`;
+        const capas = CAPAS_PAQUETE.filter(([k]) => d[k] && d[k].features && d[k].features.length).map(([k, nombre, geom, desc]) => {
+          const features = d[k].features.map((f) => ({ geometry: a9377Geom(f.geometry), properties: f.properties }));
+          return { nombre, geom, descripcion: desc, campos: camposDe(features), features };
+        });
+        const base = `Sigpredial_${dn}_${hoy}`;
+        zip.file(carpeta + base + '.gpkg', await window.SIP_GPKG.crear(capas, 9377));
+        for (const c of capas) {
+          const archivo = c.nombre === 'Mapa_futuro' ? 'Mapa_futuro_' + dn : c.nombre;
+          const r = await fetch(`descargas/arcgis/dpto/${archivo}.lyrx?v=${VERSION}`);
+          if (r.ok) zip.file(`${carpeta}simbologia_ArcGIS/${c.nombre}.lyrx`, await r.blob());
+        }
+        resumenes.push(`${dn} (${base}.gpkg):\n` + capas.map((c) => `- ${c.nombre}: ${c.features.length} · ${c.descripcion}`).join('\n'));
       }
-      const resumen = capas.map((c) => `- ${c.nombre}: ${c.features.length} · ${c.descripcion}`).join('\n');
       zip.file('LEEME.txt', `Paquete SIG de Sigpredial · ${new Date().toLocaleString('es-CO')}\n` +
-        `Sistema de referencia: MAGNA-SIRGAS 2018 / Origen Nacional (EPSG:9377). Sin datos personales.\n\nCapas del GeoPackage:\n${resumen}\n\n` +
-        `ArcGIS Pro: Mapa › Agregar datos › ${base}.gpkg (se abre como base de datos). Para los colores use la herramienta\n` +
-        `«Aplicar simbología de capa» con el archivo de la carpeta simbologia_ArcGIS que tiene el mismo nombre de la capa.\n` +
-        `QGIS: arrastre el .gpkg al mapa y escoja las capas.\n\n` +
-        `estado_zap en Predios_delimitados: Dentro (95 % o más dentro de las veredas ZAP), Parcial (menos del 95 %), Fuera (nada dentro).\n`);
+        `Un GeoPackage por departamento. Sistema de referencia: MAGNA-SIRGAS 2018 / Origen Nacional (EPSG:9377).\n` +
+        `Sin datos personales: códigos del predio, nombre de la finca, municipio, vereda, usos, áreas y elementos.\n\n` +
+        resumenes.join('\n\n') + `\n\n` +
+        `Los elementos traen el campo «escenario»: Hoy o Finca soñada.\n` +
+        `En el Meta, el mapa futuro se colorea con el equivalente ZARP de Cormacarena.\n\n` +
+        `ArcGIS Pro: Mapa › Agregar datos › el .gpkg de la carpeta del departamento. Para los colores use «Aplicar simbología\n` +
+        `de capa» con el archivo de simbologia_ArcGIS que tiene el mismo nombre de la capa.\n` +
+        `QGIS: arrastre el .gpkg al mapa y escoja las capas.\n`);
       const blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
       const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob); a.download = base + '.zip';
+      a.href = URL.createObjectURL(blob);
+      a.download = `Sigpredial_SIG${deps.length === 1 ? '_' + CARPETA_DPTO[deps[0]] : ''}_${hoy}.zip`;
       document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-      aviso('Paquete SIG descargado: ' + capas.map((c) => `${c.nombre} (${c.features.length})`).join(', '));
+      aviso('Paquete SIG descargado: ' + deps.map((dp) => CARPETA_DPTO[dp]).join(' y ') + ', un GeoPackage por departamento.');
     } catch (e) { aviso('Paquete SIG: ' + e.message, true); }
     finally { btn.disabled = false; btn.textContent = txt; }
   }

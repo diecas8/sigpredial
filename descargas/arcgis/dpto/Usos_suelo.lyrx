@@ -1,0 +1,692 @@
+{
+ "type": "CIMLayerDocument",
+ "version": "3.1.0",
+ "build": 41833,
+ "layers": [
+  "CIMPATH=map/usos_suelo.json"
+ ],
+ "layerDefinitions": [
+  {
+   "type": "CIMFeatureLayer",
+   "name": "Usos del suelo (hoy)",
+   "uRI": "CIMPATH=map/usos_suelo.json",
+   "expanded": true,
+   "layerType": "Operational",
+   "showLegends": true,
+   "visibility": true,
+   "displayCacheType": "Permanent",
+   "maxDisplayCacheAge": 5,
+   "showPopups": true,
+   "serviceLayerID": -1,
+   "refreshRate": -1,
+   "refreshRateUnit": "esriTimeUnitsSeconds",
+   "blendingMode": "Alpha",
+   "transparency": 0,
+   "autoGenerateFeatureTemplates": true,
+   "featureElevationExpression": "0",
+   "htmlPopupEnabled": true,
+   "selectable": true,
+   "featureCacheType": "Session",
+   "scaleSymbols": true,
+   "snappable": true,
+   "featureTable": {
+    "type": "CIMFeatureTable",
+    "displayField": "uso",
+    "editable": true,
+    "dataConnection": {
+     "type": "CIMStandardDataConnection",
+     "workspaceConnectionString": "DATABASE=.\\Reunion_Humboldt_ZAP.gdb",
+     "workspaceFactory": "FileGDB",
+     "dataset": "Usos_suelo",
+     "datasetType": "esriDTFeatureClass"
+    },
+    "studyAreaSpatialRel": "esriSpatialRelUndefined",
+    "searchOrder": "esriSearchOrderSpatial"
+   },
+   "renderer": {
+    "type": "CIMUniqueValueRenderer",
+    "fields": [
+     "tipo_uso"
+    ],
+    "useDefaultSymbol": false,
+    "polygonSymbolColorTarget": "Fill",
+    "groups": [
+     {
+      "type": "CIMUniqueValueGroup",
+      "heading": "Tipo de uso",
+      "classes": [
+       {
+        "type": "CIMUniqueValueClass",
+        "label": "Permanente",
+        "patch": "Default",
+        "symbol": {
+         "type": "CIMSymbolReference",
+         "symbol": {
+          "type": "CIMPolygonSymbol",
+          "symbolLayers": [
+           {
+            "type": "CIMSolidStroke",
+            "enable": true,
+            "capStyle": "Round",
+            "joinStyle": "Round",
+            "lineStyle3D": "Strip",
+            "miterLimit": 10,
+            "width": 0.4,
+            "color": {
+             "type": "CIMRGBColor",
+             "values": [
+              255,
+              255,
+              255,
+              100
+             ]
+            }
+           },
+           {
+            "type": "CIMSolidFill",
+            "enable": true,
+            "color": {
+             "type": "CIMRGBColor",
+             "values": [
+              95,
+              143,
+              47,
+              85
+             ]
+            }
+           }
+          ]
+         }
+        },
+        "visible": true,
+        "values": [
+         {
+          "type": "CIMUniqueValue",
+          "fieldValues": [
+           "Permanente"
+          ]
+         }
+        ]
+       },
+       {
+        "type": "CIMUniqueValueClass",
+        "label": "Semipermanente",
+        "patch": "Default",
+        "symbol": {
+         "type": "CIMSymbolReference",
+         "symbol": {
+          "type": "CIMPolygonSymbol",
+          "symbolLayers": [
+           {
+            "type": "CIMSolidStroke",
+            "enable": true,
+            "capStyle": "Round",
+            "joinStyle": "Round",
+            "lineStyle3D": "Strip",
+            "miterLimit": 10,
+            "width": 0.4,
+            "color": {
+             "type": "CIMRGBColor",
+             "values": [
+              255,
+              255,
+              255,
+              100
+             ]
+            }
+           },
+           {
+            "type": "CIMSolidFill",
+            "enable": true,
+            "color": {
+             "type": "CIMRGBColor",
+             "values": [
+              156,
+              184,
+              74,
+              85
+             ]
+            }
+           }
+          ]
+         }
+        },
+        "visible": true,
+        "values": [
+         {
+          "type": "CIMUniqueValue",
+          "fieldValues": [
+           "Semipermanente"
+          ]
+         }
+        ]
+       },
+       {
+        "type": "CIMUniqueValueClass",
+        "label": "Transitorio",
+        "patch": "Default",
+        "symbol": {
+         "type": "CIMSymbolReference",
+         "symbol": {
+          "type": "CIMPolygonSymbol",
+          "symbolLayers": [
+           {
+            "type": "CIMSolidStroke",
+            "enable": true,
+            "capStyle": "Round",
+            "joinStyle": "Round",
+            "lineStyle3D": "Strip",
+            "miterLimit": 10,
+            "width": 0.4,
+            "color": {
+             "type": "CIMRGBColor",
+             "values": [
+              255,
+              255,
+              255,
+              100
+             ]
+            }
+           },
+           {
+            "type": "CIMSolidFill",
+            "enable": true,
+            "color": {
+             "type": "CIMRGBColor",
+             "values": [
+              217,
+              196,
+              90,
+              85
+             ]
+            }
+           }
+          ]
+         }
+        },
+        "visible": true,
+        "values": [
+         {
+          "type": "CIMUniqueValue",
+          "fieldValues": [
+           "Transitorio"
+          ]
+         }
+        ]
+       },
+       {
+        "type": "CIMUniqueValueClass",
+        "label": "Agroforestal",
+        "patch": "Default",
+        "symbol": {
+         "type": "CIMSymbolReference",
+         "symbol": {
+          "type": "CIMPolygonSymbol",
+          "symbolLayers": [
+           {
+            "type": "CIMSolidStroke",
+            "enable": true,
+            "capStyle": "Round",
+            "joinStyle": "Round",
+            "lineStyle3D": "Strip",
+            "miterLimit": 10,
+            "width": 0.4,
+            "color": {
+             "type": "CIMRGBColor",
+             "values": [
+              255,
+              255,
+              255,
+              100
+             ]
+            }
+           },
+           {
+            "type": "CIMSolidFill",
+            "enable": true,
+            "color": {
+             "type": "CIMRGBColor",
+             "values": [
+              62,
+              125,
+              79,
+              85
+             ]
+            }
+           }
+          ]
+         }
+        },
+        "visible": true,
+        "values": [
+         {
+          "type": "CIMUniqueValue",
+          "fieldValues": [
+           "Agroforestal"
+          ]
+         }
+        ]
+       },
+       {
+        "type": "CIMUniqueValueClass",
+        "label": "Agricultura campesina",
+        "patch": "Default",
+        "symbol": {
+         "type": "CIMSymbolReference",
+         "symbol": {
+          "type": "CIMPolygonSymbol",
+          "symbolLayers": [
+           {
+            "type": "CIMSolidStroke",
+            "enable": true,
+            "capStyle": "Round",
+            "joinStyle": "Round",
+            "lineStyle3D": "Strip",
+            "miterLimit": 10,
+            "width": 0.4,
+            "color": {
+             "type": "CIMRGBColor",
+             "values": [
+              255,
+              255,
+              255,
+              100
+             ]
+            }
+           },
+           {
+            "type": "CIMSolidFill",
+            "enable": true,
+            "color": {
+             "type": "CIMRGBColor",
+             "values": [
+              194,
+              113,
+              79,
+              85
+             ]
+            }
+           }
+          ]
+         }
+        },
+        "visible": true,
+        "values": [
+         {
+          "type": "CIMUniqueValue",
+          "fieldValues": [
+           "Agricultura campesina"
+          ]
+         }
+        ]
+       },
+       {
+        "type": "CIMUniqueValueClass",
+        "label": "Pecuario",
+        "patch": "Default",
+        "symbol": {
+         "type": "CIMSymbolReference",
+         "symbol": {
+          "type": "CIMPolygonSymbol",
+          "symbolLayers": [
+           {
+            "type": "CIMSolidStroke",
+            "enable": true,
+            "capStyle": "Round",
+            "joinStyle": "Round",
+            "lineStyle3D": "Strip",
+            "miterLimit": 10,
+            "width": 0.4,
+            "color": {
+             "type": "CIMRGBColor",
+             "values": [
+              255,
+              255,
+              255,
+              100
+             ]
+            }
+           },
+           {
+            "type": "CIMSolidFill",
+            "enable": true,
+            "color": {
+             "type": "CIMRGBColor",
+             "values": [
+              183,
+              211,
+              107,
+              85
+             ]
+            }
+           }
+          ]
+         }
+        },
+        "visible": true,
+        "values": [
+         {
+          "type": "CIMUniqueValue",
+          "fieldValues": [
+           "Pecuario"
+          ]
+         }
+        ]
+       },
+       {
+        "type": "CIMUniqueValueClass",
+        "label": "Forestal",
+        "patch": "Default",
+        "symbol": {
+         "type": "CIMSymbolReference",
+         "symbol": {
+          "type": "CIMPolygonSymbol",
+          "symbolLayers": [
+           {
+            "type": "CIMSolidStroke",
+            "enable": true,
+            "capStyle": "Round",
+            "joinStyle": "Round",
+            "lineStyle3D": "Strip",
+            "miterLimit": 10,
+            "width": 0.4,
+            "color": {
+             "type": "CIMRGBColor",
+             "values": [
+              255,
+              255,
+              255,
+              100
+             ]
+            }
+           },
+           {
+            "type": "CIMSolidFill",
+            "enable": true,
+            "color": {
+             "type": "CIMRGBColor",
+             "values": [
+              47,
+              93,
+              42,
+              85
+             ]
+            }
+           }
+          ]
+         }
+        },
+        "visible": true,
+        "values": [
+         {
+          "type": "CIMUniqueValue",
+          "fieldValues": [
+           "Forestal"
+          ]
+         }
+        ]
+       },
+       {
+        "type": "CIMUniqueValueClass",
+        "label": "Conservación",
+        "patch": "Default",
+        "symbol": {
+         "type": "CIMSymbolReference",
+         "symbol": {
+          "type": "CIMPolygonSymbol",
+          "symbolLayers": [
+           {
+            "type": "CIMSolidStroke",
+            "enable": true,
+            "capStyle": "Round",
+            "joinStyle": "Round",
+            "lineStyle3D": "Strip",
+            "miterLimit": 10,
+            "width": 0.4,
+            "color": {
+             "type": "CIMRGBColor",
+             "values": [
+              255,
+              255,
+              255,
+              100
+             ]
+            }
+           },
+           {
+            "type": "CIMSolidFill",
+            "enable": true,
+            "color": {
+             "type": "CIMRGBColor",
+             "values": [
+              47,
+              111,
+              58,
+              85
+             ]
+            }
+           }
+          ]
+         }
+        },
+        "visible": true,
+        "values": [
+         {
+          "type": "CIMUniqueValue",
+          "fieldValues": [
+           "Conservación"
+          ]
+         }
+        ]
+       },
+       {
+        "type": "CIMUniqueValueClass",
+        "label": "Descanso",
+        "patch": "Default",
+        "symbol": {
+         "type": "CIMSymbolReference",
+         "symbol": {
+          "type": "CIMPolygonSymbol",
+          "symbolLayers": [
+           {
+            "type": "CIMSolidStroke",
+            "enable": true,
+            "capStyle": "Round",
+            "joinStyle": "Round",
+            "lineStyle3D": "Strip",
+            "miterLimit": 10,
+            "width": 0.4,
+            "color": {
+             "type": "CIMRGBColor",
+             "values": [
+              255,
+              255,
+              255,
+              100
+             ]
+            }
+           },
+           {
+            "type": "CIMSolidFill",
+            "enable": true,
+            "color": {
+             "type": "CIMRGBColor",
+             "values": [
+              200,
+              169,
+              106,
+              85
+             ]
+            }
+           }
+          ]
+         }
+        },
+        "visible": true,
+        "values": [
+         {
+          "type": "CIMUniqueValue",
+          "fieldValues": [
+           "Descanso"
+          ]
+         }
+        ]
+       },
+       {
+        "type": "CIMUniqueValueClass",
+        "label": "Otro",
+        "patch": "Default",
+        "symbol": {
+         "type": "CIMSymbolReference",
+         "symbol": {
+          "type": "CIMPolygonSymbol",
+          "symbolLayers": [
+           {
+            "type": "CIMSolidStroke",
+            "enable": true,
+            "capStyle": "Round",
+            "joinStyle": "Round",
+            "lineStyle3D": "Strip",
+            "miterLimit": 10,
+            "width": 0.4,
+            "color": {
+             "type": "CIMRGBColor",
+             "values": [
+              255,
+              255,
+              255,
+              100
+             ]
+            }
+           },
+           {
+            "type": "CIMSolidFill",
+            "enable": true,
+            "color": {
+             "type": "CIMRGBColor",
+             "values": [
+              158,
+              158,
+              158,
+              85
+             ]
+            }
+           }
+          ]
+         }
+        },
+        "visible": true,
+        "values": [
+         {
+          "type": "CIMUniqueValue",
+          "fieldValues": [
+           "Otro"
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "labelVisibility": true,
+   "labelClasses": [
+    {
+     "type": "CIMLabelClass",
+     "name": "Etiquetas",
+     "expression": "$feature.lote",
+     "expressionEngine": "Arcade",
+     "featuresToLabel": "AllVisibleFeatures",
+     "priority": -1,
+     "useCodedValue": true,
+     "visibility": true,
+     "iD": -1,
+     "textSymbol": {
+      "type": "CIMSymbolReference",
+      "symbol": {
+       "type": "CIMTextSymbol",
+       "blockProgression": "TTB",
+       "depth3D": 1,
+       "extrapolateBaselines": true,
+       "fontEffects": "Normal",
+       "fontEncoding": "Unicode",
+       "fontFamilyName": "Arial",
+       "fontStyleName": "Bold",
+       "fontType": "Unspecified",
+       "haloSize": 1,
+       "haloSymbol": {
+        "type": "CIMPolygonSymbol",
+        "symbolLayers": [
+         {
+          "type": "CIMSolidFill",
+          "enable": true,
+          "color": {
+           "type": "CIMRGBColor",
+           "values": [
+            255,
+            255,
+            255,
+            100
+           ]
+          }
+         }
+        ]
+       },
+       "height": 7,
+       "hinting": "Default",
+       "horizontalAlignment": "Center",
+       "kerning": true,
+       "letterWidth": 100,
+       "ligatures": true,
+       "lineGapType": "ExtraLeading",
+       "symbol": {
+        "type": "CIMPolygonSymbol",
+        "symbolLayers": [
+         {
+          "type": "CIMSolidFill",
+          "enable": true,
+          "color": {
+           "type": "CIMRGBColor",
+           "values": [
+            26,
+            26,
+            26,
+            100
+           ]
+          }
+         }
+        ]
+       },
+       "textCase": "Normal",
+       "textDirection": "LTR",
+       "verticalAlignment": "Bottom",
+       "verticalGlyphOrientation": "Right",
+       "wordSpacing": 100,
+       "billboardMode3D": "FaceNearPlane"
+      }
+     },
+     "maplexLabelPlacementProperties": {
+      "type": "CIMMaplexLabelPlacementProperties",
+      "featureType": "Polygon",
+      "polygonPlacementMethod": "HorizontalInPolygon",
+      "pointPlacementMethod": "AroundPoint",
+      "canPlaceLabelOutsidePolygon": true,
+      "canRemoveOverlappingLabel": true,
+      "labelLargestPolygon": true,
+      "primaryOffset": 1,
+      "primaryOffsetUnit": "Point"
+     },
+     "standardLabelPlacementProperties": {
+      "type": "CIMStandardLabelPlacementProperties",
+      "featureType": "Polygon",
+      "featureWeight": "None",
+      "labelWeight": "High",
+      "numLabelsOption": "OneLabelPerName",
+      "polygonPlacementMethod": "HorizontalInPolygon",
+      "pointPlacementMethod": "AroundPoint"
+     }
+    }
+   ]
+  }
+ ]
+}

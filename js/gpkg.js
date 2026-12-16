@@ -39,9 +39,15 @@
     w.u8(1); w.u32(3); w.u32(anillos.length);
     for (const a of anillos) { w.u32(a.length); for (const [x, y] of a) { w.f64(x); w.f64(y); } }
   }
+  function wkbLinea(w, pts) {
+    w.u8(1); w.u32(2); w.u32(pts.length);
+    for (const [x, y] of pts) { w.f64(x); w.f64(y); }
+  }
   function wkb(g) {
     const w = new Escritor();
     if (g.type === 'Point') { w.u8(1); w.u32(1); w.f64(g.coordinates[0]); w.f64(g.coordinates[1]); }
+    else if (g.type === 'LineString') { w.u8(1); w.u32(5); w.u32(1); wkbLinea(w, g.coordinates); }
+    else if (g.type === 'MultiLineString') { w.u8(1); w.u32(5); w.u32(g.coordinates.length); g.coordinates.forEach((l) => wkbLinea(w, l)); }
     else if (g.type === 'Polygon') { w.u8(1); w.u32(6); w.u32(1); wkbPoligono(w, g.coordinates); }
     else if (g.type === 'MultiPolygon') { w.u8(1); w.u32(6); w.u32(g.coordinates.length); g.coordinates.forEach((p) => wkbPoligono(w, p)); }
     else throw new Error('Geometría no soportada: ' + g.type);
@@ -63,7 +69,7 @@
     return w.fin();
   }
 
-  // capas: [{ nombre, descripcion, geom: 'MULTIPOLYGON'|'POINT', campos: [[nombre, 'TEXT'|'REAL'|'INTEGER']], features }]
+  // capas: [{ nombre, descripcion, geom: 'MULTIPOLYGON'|'MULTILINESTRING'|'POINT', campos: [[nombre, 'TEXT'|'REAL'|'INTEGER']], features }]
   // Las coordenadas de las features deben venir ya en el sistema srs (9377 por defecto).
   async function crear(capas, srs = 9377) {
     const SQL = await cargarSqlJs();
@@ -93,6 +99,7 @@
         if (!f.geometry) continue;
         let g = f.geometry;
         if (c.geom === 'MULTIPOLYGON' && g.type === 'Polygon') g = { type: 'MultiPolygon', coordinates: [g.coordinates] };
+        if (c.geom === 'MULTILINESTRING' && g.type === 'LineString') g = { type: 'MultiLineString', coordinates: [g.coordinates] };
         const [a, b, cc, d] = caja(g);
         x0 = Math.min(x0, a); y0 = Math.min(y0, b); x1 = Math.max(x1, cc); y1 = Math.max(y1, d);
         const p = f.properties || {};
