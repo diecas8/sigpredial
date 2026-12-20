@@ -527,6 +527,12 @@
       // Técnico responsable del predio: el asignado a su municipio (sql/49). null si no hay.
       // Técnico de cada municipio (para recorrer predios por técnico; solo admin y seguimiento ven la lista)
       // Coordenada original del Humboldt (antes de delimitar). Solo admin (sql/78)
+      // Cuánto del límite queda por fuera de las veredas ZAP (sql/96)
+      async fueraZap(predioId) {
+        const r = await sb.rpc('fuera_zap', { p_predio: predioId });
+        if (r.error) return null;
+        return r.data || null;
+      },
       async puntoHumboldt(predioId) {
         const r = await sb.rpc('punto_humboldt', { p_predio: predioId });
         if (r.error) return null;
@@ -1452,6 +1458,17 @@
       async determinantesDe() { return espera([]); },
       async suelosDe(id) { return espera((D.suelos || {})[id] || []); },
       async tecnicoDe() { return espera(null); },
+      async fueraZap(predioId) {
+        // Demostración: toma una esquina del predio como «área por fuera»
+        const p = D.predios.find((x) => x.id === predioId);
+        if (!p || !p.geom) return espera({ aplica: false });
+        let anillo = p.geom.coordinates;
+        while (Array.isArray(anillo[0][0])) anillo = anillo[0];
+        if (anillo.length < 4) return espera({ aplica: false });
+        const esquina = [anillo[0], anillo[1], anillo[2], anillo[0]];
+        return espera({ aplica: true, predio: p.id, ha_total: 10, ha_fuera: 1.24, pct: 12.4, nivel: 'alto', total: false,
+          veredas_zap: 'Vereda de ejemplo', fuera: { type: 'Polygon', coordinates: [esquina] } });
+      },
       async puntoHumboldt(predioId) {
         const p = D.predios.find((x) => x.id === predioId);
         let c = p && (p.punto || (p.geom && p.geom.coordinates));
