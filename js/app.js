@@ -1352,6 +1352,11 @@
         .bindTooltip(`Predio ${esc(S.predio.cod_predio)} · punto de la visita<br><b>Pendiente de delimitar</b>`, { sticky: true })
         .addTo(capaPredio);
     }
+    if (S.zap && S.predio && S.zap.predio === S.predio.id && S.zap.nivel && S.zap.fuera && editandoCapa !== 'predio') {
+      L.geoJSON(S.zap.fuera, { style: { color: '#e53935', weight: 1.5, dashArray: '4 3', fillColor: '#e53935', fillOpacity: 0.35 } })
+        .bindTooltip(`<b>Por fuera de las veredas ZAP</b><br>${num(S.zap.ha_fuera, 2)} ha · ${num(S.zap.pct, 1)} % del predio`, { sticky: true })
+        .addTo(capaPredio);
+    }
     if (humVigente() && humMostrar() && editandoCapa !== 'predio') {
       L.circleMarker([S.hum.lat, S.hum.lon], { radius: 8, color: '#ffffff', weight: 2, fillColor: '#8e24aa', fillOpacity: 1 })
         .bindTooltip(`<b>Humboldt (original)</b><br>${num(S.hum.lat, 6)}, ${num(S.hum.lon, 6)}<br>${esc(textoHumLimite(S.hum))}`, { sticky: true })
@@ -1739,6 +1744,7 @@
         await recargarPredio(S.predio.id);
         listo(`Límite del predio guardado. Área SIG: ${num(S.predio.area_sig_ha, 2)} ha`);
         avisoArea(S.predio, 'Predio ' + S.predio.cod_predio);
+        cargarZap(S.predio.id, true);
         if (pideMotivoDif(S.predio) && !S.predio.dif_area_motivo) {
           S.editando = 'difarea'; render();
           aviso('El área dibujada no coincide con la declarada: explique el motivo en «Límite del predio».', 'alerta');
@@ -2415,6 +2421,7 @@
       S.tecnicoPredio = null;   // técnico del municipio, para la ficha (se carga aparte para no demorar)
       api.tecnicoDe(id).then((t) => { if (S.predio && S.predio.id === id) S.tecnicoPredio = t; }).catch(() => {});
       cargarHumboldt(id);
+      cargarZap(id, false);
       S.lote = null; S.elemento = null; S.accion = null;
       await cargarPPS(id);
       S.tab = 'predio';
@@ -2471,6 +2478,34 @@
 
   // Coordenada original del Humboldt (antes de delimitar). Administrador y permiso ve_humboldt (sql/78-81).
   // Se carga aparte para no demorar la apertura del predio.
+  // ---------- Predio por fuera de las veredas ZAP (sql/96) ----------
+  // Al guardar el límite avisa al técnico; el área que queda por fuera se pinta en rojo en el mapa.
+  // Niveles: «alto» más del 5 % · «medio» menos del 5 % pero 0,1 ha o más. Solo avisa, no impide guardar.
+  function cargarZap(id, avisar) {
+    S.zap = null;
+    api.fueraZap(id).then((z) => {
+      if (!S.predio || S.predio.id !== id) return;
+      S.zap = z && z.aplica ? Object.assign({ predio: id }, z) : null;
+      if (avisar) avisoZap(S.zap, S.predio);
+      if (!S.modoGeom) dibujarSeleccion(false);
+    }).catch(() => {});
+  }
+  function avisoZap(z, p) {
+    if (!z || !z.nivel || !p) return;
+    const pre = `⚠ Predio ${p.cod_predio}: `;
+    if (z.total) {
+      aviso(pre + `todo el límite (${num(z.ha_total, 2)} ha) queda por fuera de las veredas ZAP` +
+        (z.vereda_cercana ? `. La más cercana es ${z.vereda_cercana}, a ${num(z.dist_m, 0)} m` : '') +
+        '. Revise que el límite sea el de la finca seleccionada.', 'alerta');
+    } else if (z.nivel === 'alto') {
+      aviso(pre + `el ${num(z.pct, 1)} % del límite (${num(z.ha_fuera, 2)} de ${num(z.ha_total, 2)} ha) queda por fuera ` +
+        `de las veredas ZAP (${z.veredas_zap}). Revise el dibujo: el área por fuera se ve en rojo en el mapa.`, 'alerta');
+    } else {
+      aviso(pre + `${num(z.ha_fuera, 2)} ha del borde (${num(z.pct, 1)} %) quedan por fuera de la vereda ZAP. ` +
+        'Revise el borde del límite: se ve en rojo en el mapa.', 'alerta');
+    }
+  }
+
   function cargarHumboldt(id) {
     S.hum = null;
     if (!veHumboldt()) return;
