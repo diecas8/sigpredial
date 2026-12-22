@@ -3025,7 +3025,8 @@
     html += `<div class="tarjeta">
       <div class="tarjeta-cab"><h2>${p.id ? 'Predio ' + esc(p.cod_predio) : 'Nuevo predio'}</h2>
         <div class="acciones">${p.id && !ed ? '<button class="btn btn-acento btn-peq" data-accion="ficha">Ficha predial</button>' : ''}${p.id && !ed && S.ficha
-          ? `<button class="btn btn-borde btn-peq" data-accion="abrir-ficha" title="Guardada el ${esc(new Date(S.ficha.generado_en).toLocaleString('es-CO'))} (versión ${esc(S.ficha.version)})">📄 Ficha guardada</button>` : ''}${botonesEdicion('predio', p)}${p.id && !ed && esAdmin()
+          ? `<button class="btn btn-borde btn-peq" data-accion="abrir-ficha" title="Guardada el ${esc(new Date(S.ficha.generado_en).toLocaleString('es-CO'))} (versión ${esc(S.ficha.version)})">📄 Ficha guardada</button>` : ''}${botonesEdicion('predio', p)}${p.id && !ed && esAdmin() && p.geojson
+          ? '<button class="btn btn-borde btn-peq" data-accion="kml-predio" title="Solo administrador: límite del predio y sus lotes en KML, para Google Earth">🌍 KML</button>' : ''}${p.id && !ed && esAdmin()
           ? '<button class="btn btn-peligro btn-peq" data-accion="borrar-predio">Eliminar predio</button>' : ''}</div></div>
       ${htmlForm('predio', p, ed)}
     </div>`;
@@ -4353,6 +4354,8 @@
           refrescarCalidad();
         }
       });
+    } else if (a === 'kml-predio' && esAdmin()) {
+      descargarKmlPredio();
     } else if (a === 'excel-predio') {
       await descargarExcelPredio(btn);
     } else if (a === 'excel-anexo4') {
@@ -5449,6 +5452,45 @@
 
   // ---------- Excel del plan predial: todo lo del predio abierto en un solo archivo
   // (lotes, visión, posibilidades de manejo, finca soñada, determinantes, plan de acción y las tablas 1, 2 y 4 del formato)
+  // KML del predio (solo administrador): límite, lotes de hoy y lotes de la finca soñada, para Google Earth
+  function descargarKmlPredio() {
+    const p = S.predio;
+    if (!p || !p.geojson) return aviso('El predio no tiene límite dibujado.', 'alerta');
+    const x = (t) => String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const anillo = (r) => r.map((c) => (+c[0]).toFixed(7) + ',' + (+c[1]).toFixed(7)).join(' ');
+    const poligono = (pol) => '<Polygon><outerBoundaryIs><LinearRing><coordinates>' + anillo(pol[0]) + '</coordinates></LinearRing></outerBoundaryIs>'
+      + pol.slice(1).map((h) => '<innerBoundaryIs><LinearRing><coordinates>' + anillo(h) + '</coordinates></LinearRing></innerBoundaryIs>').join('') + '</Polygon>';
+    const geom = (g) => {
+      if (!g) return '';
+      if (g.type === 'Feature') g = g.geometry;
+      if (g.type === 'FeatureCollection') return '<MultiGeometry>' + g.features.map((f) => geom(f)).join('') + '</MultiGeometry>';
+      if (g.type === 'Polygon') return poligono(g.coordinates);
+      if (g.type === 'MultiPolygon') return '<MultiGeometry>' + g.coordinates.map(poligono).join('') + '</MultiGeometry>';
+      return '';
+    };
+    const marca = (nombre, estilo, g, datos) => '<Placemark><name>' + x(nombre) + '</name><styleUrl>#' + estilo + '</styleUrl>'
+      + '<ExtendedData>' + Object.entries(datos).filter(([, v]) => v != null && v !== '')
+        .map(([k, v]) => '<Data name="' + x(k) + '"><value>' + x(v) + '</value></Data>').join('') + '</ExtendedData>' + geom(g) + '</Placemark>';
+    const ha = (v) => (v == null || v === '' ? '' : Number(v).toFixed(2));
+    const lotes = (lista) => lista.filter((l) => l.geojson).map((l) => marca(nomLote(l) + (l.cultivo ? ' · ' + l.cultivo : ''), l.escenario === 'propuesto' ? 'prop' : 'lote', l.geojson,
+      { Lote: nomLote(l), Uso: l.cultivo, 'Área (ha)': ha(l.area_sig_ha), 'Zona PPS': l.escenario === 'propuesto' ? l.zona_pps : '' })).join('');
+    const nombre = (p.cod_humboldt ? p.cod_humboldt + ' · ' : '') + p.cod_predio + (p.nombre ? ' · ' + p.nombre : '');
+    const kml = '<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>' + x(nombre) + '</name>'
+      + '<Style id="predio"><LineStyle><color>ff00d7ff</color><width>3</width></LineStyle><PolyStyle><fill>0</fill></PolyStyle></Style>'
+      + '<Style id="lote"><LineStyle><color>ffffffff</color><width>1.5</width></LineStyle><PolyStyle><color>3300ff00</color></PolyStyle></Style>'
+      + '<Style id="prop"><LineStyle><color>ffff00ff</color><width>1.5</width></LineStyle><PolyStyle><color>33ff00ff</color></PolyStyle></Style>'
+      + marca('Límite ' + nombre, 'predio', p.geojson, { 'Código predio': p.cod_predio, 'Código Humboldt': p.cod_humboldt, Predio: p.nombre, Vereda: p.vereda, 'Área SIG (ha)': ha(p.area_sig_ha) })
+      + (S.lotes.some((l) => l.geojson) ? '<Folder><name>Lotes de hoy</name>' + lotes(S.lotes) + '</Folder>' : '')
+      + (S.lotesProp.some((l) => l.geojson) ? '<Folder><name>Finca soñada</name><visibility>0</visibility>' + lotes(S.lotesProp) + '</Folder>' : '')
+      + '</Document></kml>';
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([kml], { type: 'application/vnd.google-earth.kml+xml' }));
+    a.download = (p.cod_humboldt ? p.cod_humboldt.replace(/[^\w-]+/g, '_') + '_' : '') + p.cod_predio + '.kml';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    aviso('KML del predio ' + p.cod_predio + ' descargado.');
+  }
+
   async function descargarExcelPredio(btn) {
     const p = S.predio;
     if (!p || !p.id) return;
