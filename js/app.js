@@ -4315,6 +4315,7 @@
     } else if (a === 'cancelar') {
       cancelar(tipo);
     } else if (a === 'nuevo-predio') {
+      if (!esAdmin()) return avisoSoloKobo('predios');
       navegar(() => {
         S.predio = { productor_id: S.productor.id }; S.lotes = []; S.lote = null;
         S.elementos = { lineas: [], puntos: [], areas: [] }; S.elemento = null; limpiarPPS();
@@ -5042,6 +5043,29 @@
         <button type="button" class="btn btn-borde btn-peq" data-descartar="${o.n}">Descartar</button></div>` : ''}</li>`).join('');
     $('#btnEnviarCola').disabled = !(e.total - e.errores) || !navigator.onLine;
   }
+  // Productores y predios nuevos solo desde la encuesta de Kobo (sql/98): aviso para técnicos y coordinadores
+  function avisoSoloKobo(que) {
+    const caja = document.createElement('div');
+    caja.className = 'modal';
+    caja.innerHTML = `<div class="modal-caja" role="alertdialog" aria-modal="true" aria-labelledby="koboTit">
+      <h2 id="koboTit">⚠ Primero la encuesta de Kobo</h2>
+      <p>No se pueden crear ${que} a mano en Sigpredial. Así evitamos predios duplicados o sin código.</p>
+      <ol>
+        <li>Haga la encuesta en Kobo: <b>Visita 1</b> si el productor está en la lista, o <b>Predio de reemplazo</b> si entra en lugar de otro.</li>
+        <li>Avísele a Diego para que la cargue en el portal.</li>
+        <li>Cuando el predio aparezca, ahí sí dibuje el límite y los lotes.</li>
+      </ol>
+      <p class="nota">Los predios de reemplazo reciben solos su código R (por ejemplo CSV - R 31).</p>
+      <div class="modal-acciones"><button type="button" class="btn btn-acento" data-op="ok">Entendido</button></div>
+    </div>`;
+    const cerrar = () => { caja.remove(); document.removeEventListener('keydown', esc_); };
+    const esc_ = (ev) => { if (ev.key === 'Escape') cerrar(); };
+    caja.addEventListener('click', (ev) => { if (ev.target === caja || ev.target.closest('[data-op]')) cerrar(); });
+    document.addEventListener('keydown', esc_);
+    document.body.appendChild(caja);
+    caja.querySelector('[data-op]').focus();
+  }
+
   // Al eliminar un predio se pregunta primero si basta con borrar lo dibujado y conservar el punto.
   function elegirBorrado(p) {
     return new Promise(resolve => {
@@ -6934,7 +6958,8 @@
       if (files.length) await cargarArchivos(files);
     });
 
-    $('#btnNuevoProductor').addEventListener('click', () => navegar(() => {
+    $('#btnNuevoProductor').addEventListener('click', () => esAdmin() ? nuevoProductor() : avisoSoloKobo('productores'));
+    const nuevoProductor = () => navegar(() => {
       S.productor = { cod_dpto: (S.perfil && S.perfil.cod_dpto) || C.DEPARTAMENTO_INICIAL || '' };
       S.predios = []; S.predio = null; S.lotes = []; S.lote = null;
       S.elementos = { lineas: [], puntos: [], areas: [] }; S.elemento = null; limpiarPPS();
@@ -6942,7 +6967,7 @@
       $('#resultados').innerHTML = '';
       render(); dibujarSeleccion(false);
       const f = $('#f_productor_tipo_doc'); if (f) f.focus();
-    }));
+    });
 
     // Panel de capas cargadas
     document.addEventListener('change', (e) => {
