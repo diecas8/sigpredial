@@ -1,0 +1,12 @@
+-- 99 · Veredas ZAP: nueva versión corregida de «Veredas_Focalizadas» (Instituto Humboldt, 23-12-2026)
+-- Reemplaza la del 12-12-2026. Caquetá: 428 polígonos (antes 429); Meta: 65 (4 municipios del proyecto).
+-- Cambios del Humboldt: correcciones de topología (huecos y traslapes entre veredas) y recorte de resguardos.
+-- El municipio ahora viene en la capa (NOMB_MPIO): se corrigen veredas que antes quedaban en otro municipio
+-- (p. ej. Argentina, Bajo San Gil y Miranda pasan a Florencia; Buenos Aires, La Raya y Lagunilla a Morelia;
+-- Floresta queda solo en Milán).
+-- Respaldo de la capa anterior: respaldo.zap_vereda_20261223. Archivos: capas/caqueta y capas/meta/veredas_zap.geojson
+-- (geometrías corregidas y simplificadas a 3 m).
+-- Carga (la función es la de sql/85):
+--   select net.http_get('https://diecas8.github.io/sigpredial/capas/caqueta/veredas_zap.geojson');
+--   select * from productores.cargar_veredas_zap(<id>);   -- y lo mismo con capas/meta
+--   update productores.zap_vereda set fuente = 'Instituto Humboldt · Veredas_Focalizadas (23-12-2026)';
